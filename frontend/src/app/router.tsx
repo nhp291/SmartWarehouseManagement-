@@ -27,6 +27,24 @@ const NotificationsPage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('@/features/profile/pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
 )
+const ProductsPage = lazy(() =>
+  import('@/features/masterdata/pages/ProductsPage').then((m) => ({ default: m.ProductsPage })),
+)
+const CategoriesPage = lazy(() =>
+  import('@/features/masterdata/pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
+)
+const SuppliersPage = lazy(() =>
+  import('@/features/partners/pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage })),
+)
+const CustomersPage = lazy(() =>
+  import('@/features/partners/pages/CustomersPage').then((m) => ({ default: m.CustomersPage })),
+)
+const WarehousesPage = lazy(() =>
+  import('@/features/warehouses/pages/WarehousesPage').then((m) => ({ default: m.WarehousesPage })),
+)
+const InventoryPage = lazy(() =>
+  import('@/features/inventory/pages/InventoryPage').then((m) => ({ default: m.InventoryPage })),
+)
 
 function LazyRoute({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<TableSkeleton rows={6} columns={4} />}>{children}</Suspense>
@@ -70,11 +88,9 @@ export function AppRoutes() {
             <Route
               path="/products"
               element={
-                <ModulePlaceholderPage
-                  title="Quản lý sản phẩm"
-                  description="Danh mục SKU, giá nhập/bán, mức tồn tối thiểu và trạng thái kinh doanh."
-                  endpointHint="/api/v1/products"
-                />
+                <LazyRoute>
+                  <ProductsPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -83,11 +99,9 @@ export function AppRoutes() {
             <Route
               path="/categories"
               element={
-                <ModulePlaceholderPage
-                  title="Danh mục & Đơn vị tính"
-                  description="Quản lý danh mục sản phẩm và đơn vị đo lường."
-                  endpointHint="/api/v1/categories & /api/v1/units"
-                />
+                <LazyRoute>
+                  <CategoriesPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -96,11 +110,9 @@ export function AppRoutes() {
             <Route
               path="/suppliers"
               element={
-                <ModulePlaceholderPage
-                  title="Nhà cung cấp"
-                  description="Thông tin nhà cung cấp và lịch sử mua/nhập hàng."
-                  endpointHint="/api/v1/suppliers"
-                />
+                <LazyRoute>
+                  <SuppliersPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -109,11 +121,9 @@ export function AppRoutes() {
             <Route
               path="/customers"
               element={
-                <ModulePlaceholderPage
-                  title="Khách hàng"
-                  description="Quản lý khách hàng nghiệp vụ và lịch sử đơn bán."
-                  endpointHint="/api/v1/customers"
-                />
+                <LazyRoute>
+                  <CustomersPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -122,11 +132,9 @@ export function AppRoutes() {
             <Route
               path="/warehouses"
               element={
-                <ModulePlaceholderPage
-                  title="Quản lý kho & Vị trí"
-                  description="Kho hàng, vị trí lưu trữ (Bin/Zone) và phân quyền nhân viên theo kho."
-                  endpointHint="/api/v1/warehouses"
-                />
+                <LazyRoute>
+                  <WarehousesPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -135,11 +143,9 @@ export function AppRoutes() {
             <Route
               path="/inventory"
               element={
-                <ModulePlaceholderPage
-                  title="Quản lý tồn kho"
-                  description="Theo dõi số dư khả dụng, hàng giữ chỗ, sắp hết hạn và sổ cái biến động kho."
-                  endpointHint="/api/v1/inventory"
-                />
+                <LazyRoute>
+                  <InventoryPage />
+                </LazyRoute>
               }
             />
           </Route>
