@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  Activity,
   Bell,
   LogOut,
   Menu,
   Moon,
+  Search,
   Settings,
   Sun,
   User,
@@ -30,11 +30,13 @@ import { useAuthStore } from '@/stores/auth.store'
 import { useUiStore } from '@/stores/ui.store'
 import type { ApiResponse } from '@/types/api'
 import { Breadcrumb } from './Breadcrumb'
+import { CommandPalette } from './CommandPalette'
 
 export function Header() {
   const navigate = useNavigate()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [commandOpen, setCommandOpen] = useState(false)
 
   const user = useAuthStore((s) => s.user)
   const refreshToken = useAuthStore((s) => s.refreshToken)
@@ -96,11 +98,13 @@ export function Header() {
     .join('')
 
   const systemHealthy = health?.status === 'UP'
+  const dbHealthy = health?.database.status === 'UP'
+  const aiHealthy = health?.aiService.status === 'UP'
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-xs sm:px-6">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/80 px-4 backdrop-blur-md sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -114,25 +118,42 @@ export function Header() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            className="hidden h-8 items-center gap-2 rounded-lg border border-border/80 bg-card/80 px-2.5 text-xs text-muted-foreground shadow-2xs transition-colors hover:border-primary/40 hover:text-foreground sm:inline-flex"
+          >
+            <Search className="size-3.5" />
+            <span>Tìm nhanh...</span>
+            <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium">
+              Ctrl K
+            </kbd>
+          </button>
+
           <div
             title={
               health
-                ? `Backend: ${health.status} | DB: ${health.database.status} | AI: ${health.aiService.status}`
+                ? `API: ${health.status} | MySQL: ${health.database.status} | AI: ${health.aiService.status}`
                 : 'Đang kiểm tra kết nối hệ thống'
             }
-            className="hidden items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground md:flex"
+            className="hidden items-center gap-2 rounded-full border border-border/80 bg-card/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground md:flex"
           >
-            <Activity
+            <span
               className={cn(
-                'size-3.5',
-                health
-                  ? systemHealthy
-                    ? 'text-success'
-                    : 'text-warning'
-                  : 'text-muted-foreground',
+                'size-2 rounded-full',
+                !health
+                  ? 'bg-muted-foreground/50'
+                  : systemHealthy
+                    ? 'bg-success shadow-[0_0_8px_var(--color-success)]'
+                    : 'bg-warning shadow-[0_0_8px_var(--color-warning)]',
               )}
             />
-            <span>{health ? (systemHealthy ? 'API Online' : 'Degraded') : 'Checking...'}</span>
+            <span>{health ? (systemHealthy ? 'Core UP' : 'Degraded') : 'Syncing'}</span>
+            {health && (
+              <span className="border-l border-border/70 pl-1.5 font-mono text-[10px] text-muted-foreground/80">
+                DB:{dbHealthy ? 'OK' : '!'} · AI:{aiHealthy ? 'OK' : '!'}
+              </span>
+            )}
           </div>
 
           {canReadNotifications && (
@@ -145,7 +166,7 @@ export function Header() {
             >
               <Bell className="size-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white tabular-nums">
+                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white tabular-nums shadow-xs">
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               )}
@@ -166,15 +187,15 @@ export function Header() {
           </Button>
 
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg border bg-card px-2 py-1 text-left transition-colors hover:bg-muted outline-none">
-              <div className="flex size-7 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">
+            <DropdownMenuTrigger className="flex items-center gap-2 rounded-xl border border-border/80 bg-card px-2 py-1 text-left shadow-2xs transition-colors hover:bg-muted/70 outline-none">
+              <div className="flex size-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary/20 to-info/20 text-xs font-bold text-primary">
                 {initials}
               </div>
               <div className="hidden flex-col leading-tight sm:flex">
                 <span className="max-w-32 truncate text-xs font-semibold text-foreground">
                   {user?.fullName ?? user?.username}
                 </span>
-                <span className="text-[10px] font-medium text-muted-foreground">
+                <span className="font-mono text-[10px] font-medium text-muted-foreground">
                   {primaryRole}
                 </span>
               </div>
@@ -193,17 +214,12 @@ export function Header() {
                 <User className="size-4 text-muted-foreground" />
                 Hồ sơ cá nhân
               </DropdownMenuItem>
-              <DropdownMenuItem
-                render={<Link to="/profile" />}
-              >
+              <DropdownMenuItem render={<Link to="/profile" />}>
                 <Settings className="size-4 text-muted-foreground" />
                 Đổi mật khẩu & Phiên
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                destructive
-                onClick={() => setLogoutOpen(true)}
-              >
+              <DropdownMenuItem destructive onClick={() => setLogoutOpen(true)}>
                 <LogOut className="size-4" />
                 Đăng xuất
               </DropdownMenuItem>
@@ -211,6 +227,8 @@ export function Header() {
           </DropdownMenu>
         </div>
       </header>
+
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
 
       <ConfirmDialog
         open={logoutOpen}

@@ -111,7 +111,7 @@ export function DataTable<T>({
   return (
     <div className="space-y-3">
       {(onSearchChange || filterSlot) && (
-        <div className="flex flex-col gap-2.5 rounded-xl border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-border/80 bg-card p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:flex-row sm:items-center sm:justify-between dark:border-white/[0.08] dark:shadow-none">
           {onSearchChange && (
             <div className="relative w-full sm:max-w-xs">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -119,7 +119,7 @@ export function DataTable<T>({
                 value={searchValue ?? ''}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="pl-9"
+                className="bg-muted/35 pl-9 focus-visible:bg-background"
               />
             </div>
           )}
@@ -136,20 +136,26 @@ export function DataTable<T>({
           action={emptyAction}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+        <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.03),0_10px_28px_-16px_rgba(15,23,42,0.07)] dark:border-white/[0.08] dark:shadow-none">
           <Table>
             <TableHeader>
-              <TableRow className="hover:bg-transparent">
+              <TableRow className="border-b border-border/70 bg-muted/45 hover:bg-muted/45">
                 {columns.map((col) => {
                   const sortField = col.sortField ?? col.key
                   const isActiveSort = sort?.field === sortField
                   return (
-                    <TableHead key={col.key} className={col.className}>
+                    <TableHead
+                      key={col.key}
+                      className={cn(
+                        'h-10 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase',
+                        col.className,
+                      )}
+                    >
                       {col.sortable && onSortChange ? (
                         <button
                           type="button"
                           onClick={() => handleSortClick(col)}
-                          className="inline-flex items-center gap-1 font-semibold text-muted-foreground transition-colors hover:text-foreground"
+                          className="inline-flex items-center gap-1 font-semibold text-muted-foreground uppercase transition-colors hover:text-foreground"
                         >
                           <span>{col.header}</span>
                           {isActiveSort ? (
@@ -172,9 +178,12 @@ export function DataTable<T>({
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
-                <TableRow key={getRowId(row)}>
+                <TableRow
+                  key={getRowId(row)}
+                  className="border-border/60 transition-colors hover:bg-primary/[0.03]"
+                >
                   {columns.map((col) => (
-                    <TableCell key={col.key} className={cn(col.className)}>
+                    <TableCell key={col.key} className={cn('py-3', col.className)}>
                       {col.render(row)}
                     </TableCell>
                   ))}
@@ -184,9 +193,9 @@ export function DataTable<T>({
           </Table>
 
           {onPageChange && (
-            <div className="flex flex-col gap-2 border-t bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 border-t border-border/70 bg-muted/25 px-4 py-2.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
               <span className="tabular-nums">
-                Hiển thị {startItem}–{endItem} trên tổng {totalElements} bản ghi
+                Hiển thị <strong className="font-semibold text-foreground">{startItem}–{endItem}</strong> trên tổng <strong className="font-semibold text-foreground">{totalElements}</strong> bản ghi
               </span>
               <div className="flex items-center gap-1.5">
                 <Button
@@ -198,8 +207,8 @@ export function DataTable<T>({
                   <ChevronLeft className="size-3.5" />
                   Trước
                 </Button>
-                <span className="px-2 font-medium text-foreground tabular-nums">
-                  Trang {page + 1} / {Math.max(totalPages, 1)}
+                <span className="rounded-md bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground ring-1 ring-border tabular-nums">
+                  {page + 1} / {Math.max(totalPages, 1)}
                 </span>
                 <Button
                   variant="outline"

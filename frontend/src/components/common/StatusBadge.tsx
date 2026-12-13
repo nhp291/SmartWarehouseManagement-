@@ -13,12 +13,12 @@ export function StatusBadge({ status, tone, label, className }: StatusBadgeProps
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap',
         STATUS_TONE_CLASSES[resolvedTone],
         className,
       )}
     >
-      <span className="size-1.5 rounded-full bg-current opacity-80" />
+      <span className="size-1.5 shrink-0 rounded-full bg-current shadow-[0_0_5px_currentColor]" />
       {label ?? status.replace(/_/g, ' ')}
     </span>
   )
