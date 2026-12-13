@@ -1,0 +1,24 @@
+package com.iscms.backend.support;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+@Component
+public class TestDatabaseCleaner {
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    public void resetNonBootstrapData() {
+        jdbcTemplate.update("DELETE FROM audit_logs");
+        jdbcTemplate.update("DELETE FROM refresh_tokens");
+        jdbcTemplate.update("DELETE FROM user_roles WHERE user_id IN (SELECT id FROM users WHERE username <> 'testadmin')");
+        jdbcTemplate.update("DELETE FROM users WHERE username <> 'testadmin'");
+        jdbcTemplate.update(
+                "UPDATE users SET status = 'ACTIVE', failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL WHERE username = 'testadmin'"
+        );
+        jdbcTemplate.update("DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE is_system = FALSE)");
+        jdbcTemplate.update("DELETE FROM roles WHERE is_system = FALSE");
+    }
+}
