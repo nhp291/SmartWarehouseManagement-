@@ -55,6 +55,8 @@ public class SecurityConfig {
                     auth.requestMatchers(
                             "/api/v1/auth/login",
                             "/api/v1/auth/refresh",
+                            "/api/v1/auth/forgot-password",
+                            "/api/v1/auth/reset-password",
                             "/api/v1/health/**",
                             "/actuator/health"
                     ).permitAll();

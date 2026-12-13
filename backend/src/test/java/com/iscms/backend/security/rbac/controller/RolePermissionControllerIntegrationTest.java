@@ -117,10 +117,11 @@ class RolePermissionControllerIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ERR_CONFLICT"));
 
-        // System role ADMIN (id=1) cannot be deleted -> 422
+        // System role ADMIN cannot be deleted -> 422, and exactly 7 system roles exist
         JsonNode rolesList = objectMapper.readTree(
                 mockMvc.perform(get("/api/v1/roles").header("Authorization", "Bearer " + adminToken))
                         .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.length()").value(8))
                         .andReturn().getResponse().getContentAsString()
         ).get("data");
 

@@ -8,6 +8,7 @@ import com.iscms.backend.security.auth.dto.AuthTokenResponse;
 import com.iscms.backend.security.auth.dto.LoginRequest;
 import com.iscms.backend.security.auth.dto.RefreshTokenRequest;
 import com.iscms.backend.security.auth.entity.RefreshToken;
+import com.iscms.backend.security.auth.repository.PasswordResetTokenRepository;
 import com.iscms.backend.security.auth.repository.RefreshTokenRepository;
 import com.iscms.backend.security.jwt.JwtService;
 import com.iscms.backend.security.rbac.entity.Permission;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -44,6 +46,8 @@ class AuthServiceImplTest {
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
     @Mock
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+    @Mock
     private LoginSecurityService loginSecurityService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -65,10 +69,12 @@ class AuthServiceImplTest {
         authService = new AuthServiceImpl(
                 userRepository,
                 refreshTokenRepository,
+                passwordResetTokenRepository,
                 passwordEncoder,
                 jwtService,
                 loginSecurityService,
-                eventPublisher
+                eventPublisher,
+                new MockEnvironment().withProperty("spring.profiles.active", "test")
         );
     }
 
@@ -78,7 +84,7 @@ class AuthServiceImplTest {
         when(userRepository.findByUsernameOrEmailWithAuthorities("alice")).thenReturn(Optional.of(user));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        AuthTokenResponse response = authService.login(new LoginRequest("alice", "Alice@123"), "127.0.0.1");
+        AuthTokenResponse response = authService.login(new LoginRequest("alice", "Alice@123"), "127.0.0.1", "JUnit");
 
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.accessToken()).isNotBlank();
@@ -92,7 +98,7 @@ class AuthServiceImplTest {
         User user = buildActiveUser("alice", "Alice@123");
         when(userRepository.findByUsernameOrEmailWithAuthorities("alice")).thenReturn(Optional.of(user));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "Wrong@123"), "127.0.0.1"))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "Wrong@123"), "127.0.0.1", "JUnit"))
                 .isInstanceOf(UnauthorizedException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_CREDENTIALS);
@@ -106,7 +112,7 @@ class AuthServiceImplTest {
         user.setLockedUntil(Instant.now().plusSeconds(300));
         when(userRepository.findByUsernameOrEmailWithAuthorities("alice")).thenReturn(Optional.of(user));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "Alice@123"), "127.0.0.1"))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "Alice@123"), "127.0.0.1", "JUnit"))
                 .isInstanceOf(AppException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.ACCOUNT_LOCKED);
@@ -126,7 +132,7 @@ class AuthServiceImplTest {
         when(refreshTokenRepository.findByTokenHash(revokedToken.getTokenHash()))
                 .thenReturn(Optional.of(revokedToken));
 
-        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(rawRefresh)))
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(rawRefresh), "127.0.0.1", "JUnit"))
                 .isInstanceOf(UnauthorizedException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.TOKEN_REUSE_DETECTED);

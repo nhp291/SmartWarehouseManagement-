@@ -116,7 +116,7 @@ class UserControllerIntegrationTest {
                                 "Pass@1234",
                                 "Dup",
                                 null,
-                                Set.of("VIEWER")
+                                Set.of("INVENTORY_CLERK")
                         ))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ERR_CONFLICT"));
@@ -149,7 +149,7 @@ class UserControllerIntegrationTest {
         mockMvc.perform(put("/api/v1/users/{id}/roles", adminId)
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new AssignUserRolesRequest(Set.of("VIEWER")))))
+                        .content(objectMapper.writeValueAsString(new AssignUserRolesRequest(Set.of("INVENTORY_CLERK")))))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("ERR_BUSINESS_RULE"));
     }
@@ -160,24 +160,24 @@ class UserControllerIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new CreateUserRequest(
-                                "viewer01",
-                                "viewer01@iscms.local",
-                                "Viewer@123",
-                                "Viewer One",
+                                "clerk01",
+                                "clerk01@iscms.local",
+                                "Clerk@123",
+                                "Clerk One",
                                 null,
-                                Set.of("VIEWER")
+                                Set.of("INVENTORY_CLERK")
                         ))))
                 .andExpect(status().isCreated());
 
-        String viewerToken = login("viewer01", "Viewer@123").get("accessToken").asText();
+        String clerkToken = login("clerk01", "Clerk@123").get("accessToken").asText();
 
         mockMvc.perform(get("/api/v1/users")
-                        .header("Authorization", "Bearer " + viewerToken))
+                        .header("Authorization", "Bearer " + clerkToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
 
         mockMvc.perform(get("/actuator/info")
-                        .header("Authorization", "Bearer " + viewerToken))
+                        .header("Authorization", "Bearer " + clerkToken))
                 .andExpect(status().isForbidden());
     }
 

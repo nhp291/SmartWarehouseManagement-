@@ -1,5 +1,7 @@
 package com.iscms.backend.security.user.controller;
 
+import com.iscms.backend.audit.dto.LoginHistoryItem;
+import com.iscms.backend.audit.service.AuditQueryService;
 import com.iscms.backend.common.api.ApiResponse;
 import com.iscms.backend.common.api.PageResponse;
 import com.iscms.backend.security.auth.service.UserPrincipal;
@@ -41,6 +43,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
 
     private final UserService userService;
+    private final AuditQueryService auditQueryService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('USER_READ')")
@@ -169,5 +172,16 @@ public class UserController {
     ) {
         userService.resetPassword(id, request, actor);
         return ResponseEntity.ok(ApiResponse.ok("Password reset successfully", null));
+    }
+
+    @GetMapping("/{id}/login-history")
+    @PreAuthorize("hasAuthority('USER_READ')")
+    @Operation(summary = "Get login history for a user", description = "Requires authority USER_READ.")
+    public ResponseEntity<ApiResponse<PageResponse<LoginHistoryItem>>> getUserLoginHistory(
+            @PathVariable Long id,
+            @PageableDefault(size = 20) Pageable pageable
+    ) {
+        userService.getUser(id);
+        return ResponseEntity.ok(ApiResponse.ok(auditQueryService.getUserLoginHistory(id, pageable)));
     }
 }

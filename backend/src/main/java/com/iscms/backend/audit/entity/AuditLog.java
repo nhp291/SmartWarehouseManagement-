@@ -31,6 +31,9 @@ public class AuditLog {
     @Column(name = "event_type", nullable = false, updatable = false, length = 80)
     private String eventType;
 
+    @Column(name = "module", updatable = false, length = 50)
+    private String module;
+
     @Column(name = "actor_user_id", updatable = false)
     private Long actorUserId;
 
@@ -48,6 +51,12 @@ public class AuditLog {
 
     @Column(name = "detail", updatable = false, length = 500)
     private String detail;
+
+    @Column(name = "old_value", updatable = false, columnDefinition = "TEXT")
+    private String oldValue;
+
+    @Column(name = "new_value", updatable = false, columnDefinition = "TEXT")
+    private String newValue;
 
     @Column(name = "ip_address", updatable = false, length = 64)
     private String ipAddress;

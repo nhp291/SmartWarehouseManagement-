@@ -2,14 +2,30 @@ package com.iscms.backend.audit.event;
 
 public record AuditEvent(
         AuditEventType eventType,
+        String module,
         Long actorUserId,
         String actorUsername,
         String targetType,
         String targetId,
         String status,
         String detail,
+        String oldValue,
+        String newValue,
         String ipAddress
 ) {
+    public AuditEvent(
+            AuditEventType eventType,
+            Long actorUserId,
+            String actorUsername,
+            String targetType,
+            String targetId,
+            String status,
+            String detail,
+            String ipAddress
+    ) {
+        this(eventType, inferModule(eventType), actorUserId, actorUsername, targetType, targetId, status, detail, null, null, ipAddress);
+    }
+
     public static AuditEvent success(
             AuditEventType eventType,
             Long actorUserId,
@@ -18,7 +34,21 @@ public record AuditEvent(
             String targetId,
             String detail
     ) {
-        return new AuditEvent(eventType, actorUserId, actorUsername, targetType, targetId, "SUCCESS", detail, null);
+        return new AuditEvent(eventType, inferModule(eventType), actorUserId, actorUsername, targetType, targetId, "SUCCESS", detail, null, null, null);
+    }
+
+    public static AuditEvent success(
+            AuditEventType eventType,
+            String module,
+            Long actorUserId,
+            String actorUsername,
+            String targetType,
+            String targetId,
+            String detail,
+            String oldValue,
+            String newValue
+    ) {
+        return new AuditEvent(eventType, module, actorUserId, actorUsername, targetType, targetId, "SUCCESS", detail, oldValue, newValue, null);
     }
 
     public static AuditEvent failure(
@@ -29,6 +59,24 @@ public record AuditEvent(
             String targetId,
             String detail
     ) {
-        return new AuditEvent(eventType, actorUserId, actorUsername, targetType, targetId, "FAILURE", detail, null);
+        return new AuditEvent(eventType, inferModule(eventType), actorUserId, actorUsername, targetType, targetId, "FAILURE", detail, null, null, null);
+    }
+
+    private static String inferModule(AuditEventType eventType) {
+        if (eventType == null) {
+            return "SYSTEM";
+        }
+        String name = eventType.name();
+        if (name.startsWith("LOGIN") || name.startsWith("LOGOUT") || name.startsWith("SESSION")
+                || name.startsWith("PASSWORD") || name.equals("PROFILE_UPDATE")) {
+            return "AUTH";
+        }
+        if (name.startsWith("USER_")) {
+            return "USER";
+        }
+        if (name.startsWith("ROLE_")) {
+            return "RBAC";
+        }
+        return "SYSTEM";
     }
 }

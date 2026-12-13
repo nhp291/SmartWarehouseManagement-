@@ -37,4 +37,13 @@ public class RefreshToken extends BaseEntity {
 
     @Column(name = "replaced_by_token_hash", length = 64)
     private String replacedByTokenHash;
+
+    @Column(name = "ip_address", length = 64)
+    private String ipAddress;
+
+    @Column(name = "user_agent", length = 255)
+    private String userAgent;
+
+    @Column(name = "last_used_at")
+    private Instant lastUsedAt;
 }
