@@ -22,7 +22,7 @@ public class JwtService {
 
     public String generateToken(String subject, Map<String, Object> claims) {
         Date now = new Date();
-        Date expiry = new Date(now.getTime() + appProperties.jwt().expirationMs());
+        Date expiry = new Date(now.getTime() + appProperties.jwt().accessExpirationMs());
         return Jwts.builder()
                 .claims(claims)
                 .subject(subject)
