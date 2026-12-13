@@ -17,6 +17,7 @@ public enum ErrorCode {
     CONFLICT(HttpStatus.CONFLICT, "ERR_CONFLICT", "Resource already exists or conflicts with existing state"),
     OPTIMISTIC_LOCK_CONFLICT(HttpStatus.CONFLICT, "ERR_OPTIMISTIC_LOCK", "Resource was modified concurrently; please retry"),
     BUSINESS_RULE_VIOLATION(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_BUSINESS_RULE", "Business rule violation"),
+    AI_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR_AI_UNAVAILABLE", "AI service is currently unavailable"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "ERR_INTERNAL", "An unexpected internal error occurred");
 
     private final HttpStatus httpStatus;

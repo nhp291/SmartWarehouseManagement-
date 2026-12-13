@@ -94,6 +94,9 @@ public record AuditEvent(
         if (name.startsWith("STOCKTAKE_") || name.startsWith("ADJUSTMENT_") || name.startsWith("TRANSFER_")) {
             return "INVENTORY";
         }
+        if (name.startsWith("AI_")) {
+            return "AI";
+        }
         return "SYSTEM";
     }
 }
