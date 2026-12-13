@@ -11,6 +11,7 @@ public class TestDatabaseCleaner {
     private JdbcTemplate jdbcTemplate;
 
     public void resetNonBootstrapData() {
+        jdbcTemplate.update("DELETE FROM notifications");
         jdbcTemplate.update("DELETE FROM audit_logs");
         jdbcTemplate.update("DELETE FROM stock_transfer_items");
         jdbcTemplate.update("DELETE FROM stock_transfers");

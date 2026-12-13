@@ -1,6 +1,7 @@
 package com.iscms.backend.security.user.service;
 
 import com.iscms.backend.common.exception.ResourceNotFoundException;
+import com.iscms.backend.security.user.entity.UserStatus;
 import com.iscms.backend.security.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -8,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 @Service
@@ -35,5 +37,14 @@ public class UserLookupServiceImpl implements UserLookupService {
         if (foundCount != uniqueIds.size()) {
             throw new ResourceNotFoundException("One or more specified user IDs do not exist");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findActiveUserIdsByRoleCodes(Collection<String> roleCodes) {
+        if (roleCodes == null || roleCodes.isEmpty()) {
+            return List.of();
+        }
+        return userRepository.findUserIdsByRoleCodesAndStatus(roleCodes, UserStatus.ACTIVE);
     }
 }

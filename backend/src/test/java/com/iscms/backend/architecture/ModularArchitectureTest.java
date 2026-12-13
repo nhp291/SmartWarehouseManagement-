@@ -25,6 +25,7 @@ class ModularArchitectureTest {
             "warehouse",
             "inventory",
             "reporting",
+            "notification",
             "audit",
             "integration"
     );

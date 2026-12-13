@@ -8,9 +8,14 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
+
+    @Query("SELECT DISTINCT u.id FROM User u JOIN u.roles r WHERE r.code IN :roleCodes AND u.status = :status")
+    List<Long> findUserIdsByRoleCodesAndStatus(@Param("roleCodes") Collection<String> roleCodes, @Param("status") UserStatus status);
 
     @EntityGraph(attributePaths = {"roles", "roles.permissions"})
     @Query("SELECT u FROM User u WHERE LOWER(u.username) = LOWER(:identifier) OR LOWER(u.email) = LOWER(:identifier)")
