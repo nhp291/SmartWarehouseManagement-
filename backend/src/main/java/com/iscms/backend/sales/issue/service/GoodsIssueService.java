@@ -115,6 +115,7 @@ public class GoodsIssueService {
         Map<Long, SalesOrderItem> soItemMap = so.getItems().stream()
                 .collect(Collectors.toMap(SalesOrderItem::getId, Function.identity()));
 
+        Map<Long, BigDecimal> requestedPerSoItem = new java.util.HashMap<>();
         List<GoodsIssueItem> items = new ArrayList<>();
         for (var reqItem : request.items()) {
             SalesOrderItem soItem = soItemMap.get(reqItem.soItemId());
@@ -125,8 +126,9 @@ public class GoodsIssueService {
                 warehouseQueryService.getActiveLocation(so.getWarehouseId(), reqItem.locationId());
             }
             BigDecimal remaining = soItem.getRemainingQuantity();
-            if (reqItem.issuedQuantity().compareTo(remaining) > 0) {
-                throw new BusinessException("Issued quantity (" + reqItem.issuedQuantity()
+            BigDecimal cumulative = requestedPerSoItem.merge(soItem.getId(), reqItem.issuedQuantity(), BigDecimal::add);
+            if (cumulative.compareTo(remaining) > 0) {
+                throw new BusinessException("Issued quantity (" + cumulative
                         + ") exceeds remaining approved quantity (" + remaining + ") for SO item " + soItem.getId());
             }
 

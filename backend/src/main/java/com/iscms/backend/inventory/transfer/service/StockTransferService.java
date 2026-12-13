@@ -180,6 +180,7 @@ public class StockTransferService {
     public StockTransferResponse approve(Long id, UserPrincipal actor) {
         StockTransfer t = transferRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Stock transfer not found with id: " + id));
+        assertCanViewTransfer(actor, t);
         if (t.getStatus() != StockTransferStatus.PENDING) {
             throw new BusinessException("Only PENDING stock transfers can be approved");
         }
@@ -204,6 +205,7 @@ public class StockTransferService {
     public StockTransferResponse reject(Long id, String reason, UserPrincipal actor) {
         StockTransfer t = transferRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Stock transfer not found with id: " + id));
+        assertCanViewTransfer(actor, t);
         if (t.getStatus() != StockTransferStatus.PENDING) {
             throw new BusinessException("Only PENDING stock transfers can be rejected");
         }
@@ -281,6 +283,7 @@ public class StockTransferService {
         Map<Long, StockTransferItem> itemMap = t.getItems().stream()
                 .collect(Collectors.toMap(StockTransferItem::getId, Function.identity()));
 
+        Map<Long, BigDecimal> clearingPerItem = new java.util.HashMap<>();
         for (var reqItem : request.items()) {
             StockTransferItem item = itemMap.get(reqItem.transferItemId());
             if (item == null) {
@@ -293,8 +296,9 @@ public class StockTransferService {
                 throw new BusinessException("Received + damaged quantity must be > 0");
             }
             BigDecimal remaining = item.getRemainingToReceive();
-            if (totalClearing.compareTo(remaining) > 0) {
-                throw new BusinessException("Received + damaged quantity (" + totalClearing
+            BigDecimal cumulative = clearingPerItem.merge(item.getId(), totalClearing, BigDecimal::add);
+            if (cumulative.compareTo(remaining) > 0) {
+                throw new BusinessException("Received + damaged quantity (" + cumulative
                         + ") exceeds remaining in-transit quantity (" + remaining + ")");
             }
 

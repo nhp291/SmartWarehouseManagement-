@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -337,10 +338,26 @@ public class AiAnalyticsService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<AiDtos.AiRecommendationHistoryItem> listHistory(String recommendationType, Pageable pageable) {
-        Page<AiRecommendation> page = StringUtils.hasText(recommendationType)
-                ? recommendationRepository.findByRecommendationTypeOrderByCreatedAtDesc(recommendationType.trim().toUpperCase(), pageable)
-                : recommendationRepository.findAllByOrderByCreatedAtDesc(pageable);
+    public PageResponse<AiDtos.AiRecommendationHistoryItem> listHistory(
+            String recommendationType,
+            UserPrincipal actor,
+            Pageable pageable
+    ) {
+        List<Long> restrictedWh = warehouseScopeService.getRestrictedWarehouseIds(actor);
+        Specification<AiRecommendation> spec = (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
+            if (StringUtils.hasText(recommendationType)) {
+                predicates.add(cb.equal(root.get("recommendationType"), recommendationType.trim().toUpperCase()));
+            }
+            if (!restrictedWh.isEmpty()) {
+                predicates.add(root.get("warehouseId").in(restrictedWh));
+            }
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                query.orderBy(cb.desc(root.get("createdAt")));
+            }
+            return cb.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        };
+        Page<AiRecommendation> page = recommendationRepository.findAll(spec, pageable);
 
         return PageResponse.from(page.map(r -> new AiDtos.AiRecommendationHistoryItem(
                 r.getId(),

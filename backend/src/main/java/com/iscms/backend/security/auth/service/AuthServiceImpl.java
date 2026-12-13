@@ -302,8 +302,9 @@ public class AuthServiceImpl implements AuthService {
                 String.valueOf(user.getId()), "SUCCESS", "Password reset token requested", ipAddress
         ));
 
-        boolean isProd = Arrays.asList(environment.getActiveProfiles()).contains("prod");
-        return new ForgotPasswordResponse(genericMessage, isProd ? null : rawResetToken);
+        List<String> activeProfiles = Arrays.asList(environment.getActiveProfiles());
+        boolean exposeDebugToken = activeProfiles.contains("dev") || activeProfiles.contains("test");
+        return new ForgotPasswordResponse(genericMessage, exposeDebugToken ? rawResetToken : null);
     }
 
     @Override

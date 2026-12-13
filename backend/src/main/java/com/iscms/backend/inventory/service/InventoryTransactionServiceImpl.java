@@ -251,6 +251,9 @@ public class InventoryTransactionServiceImpl implements InventoryTransactionServ
     public void receiveTransferIn(TransferInCommand cmd) {
         BigDecimal received = cmd.receivedQuantity() != null ? cmd.receivedQuantity() : BigDecimal.ZERO;
         BigDecimal lostOrDamaged = cmd.lostOrDamagedQuantity() != null ? cmd.lostOrDamagedQuantity() : BigDecimal.ZERO;
+        if (received.compareTo(BigDecimal.ZERO) < 0 || lostOrDamaged.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException("Received and lost/damaged quantities must be >= 0");
+        }
         BigDecimal totalCleared = received.add(lostOrDamaged);
         validatePositive(totalCleared, "Total received/damaged quantity must be > 0");
 

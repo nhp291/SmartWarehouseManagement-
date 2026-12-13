@@ -25,6 +25,8 @@ public interface GoodsIssueRepository extends JpaRepository<GoodsIssue, Long>, J
 
     boolean existsBySalesOrderId(Long salesOrderId);
 
+    boolean existsBySalesOrderIdAndStatusNot(Long salesOrderId, GoodsIssueStatus status);
+
     boolean existsByWarehouseIdAndStatusIn(Long warehouseId, Collection<GoodsIssueStatus> statuses);
 
     @Query("SELECT CASE WHEN COUNT(i) > 0 THEN true ELSE false END FROM GoodsIssueItem i WHERE i.locationId = :locationId")

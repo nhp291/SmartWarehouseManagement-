@@ -11,6 +11,7 @@ import com.iscms.backend.common.validation.MakerCheckerValidator;
 import com.iscms.backend.inventory.service.InventoryQueryService;
 import com.iscms.backend.inventory.service.InventoryTransactionService;
 import com.iscms.backend.masterdata.common.MasterDataQueryService;
+import com.iscms.backend.sales.issue.entity.GoodsIssueStatus;
 import com.iscms.backend.sales.issue.repository.GoodsIssueRepository;
 import com.iscms.backend.sales.order.dto.CreateSalesOrderRequest;
 import com.iscms.backend.sales.order.dto.RejectSalesOrderRequest;
@@ -191,6 +192,7 @@ public class SalesOrderService {
     public SalesOrderResponse approve(Long id, UserPrincipal actor) {
         SalesOrder so = soRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Sales order not found with id: " + id));
+        warehouseScopeService.assertCanAccessWarehouse(actor, so.getWarehouseId());
         if (so.getStatus() != SalesOrderStatus.PENDING) {
             throw new BusinessException("Only PENDING sales orders can be approved");
         }
@@ -227,6 +229,7 @@ public class SalesOrderService {
     public SalesOrderResponse reject(Long id, RejectSalesOrderRequest request, UserPrincipal actor) {
         SalesOrder so = soRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Sales order not found with id: " + id));
+        warehouseScopeService.assertCanAccessWarehouse(actor, so.getWarehouseId());
         if (so.getStatus() != SalesOrderStatus.PENDING) {
             throw new BusinessException("Only PENDING sales orders can be rejected");
         }
@@ -260,8 +263,8 @@ public class SalesOrderService {
         }
         boolean anyIssued = so.getItems().stream()
                 .anyMatch(i -> i.getIssuedQuantity().compareTo(BigDecimal.ZERO) > 0);
-        if (anyIssued || issueRepository.existsBySalesOrderId(id)) {
-            throw new BusinessException("Cannot cancel sales order that already has goods issues");
+        if (anyIssued || issueRepository.existsBySalesOrderIdAndStatusNot(id, GoodsIssueStatus.CANCELLED)) {
+            throw new BusinessException("Cannot cancel sales order that already has active goods issues");
         }
 
         if (so.getStatus() == SalesOrderStatus.APPROVED) {
@@ -306,8 +309,8 @@ public class SalesOrderService {
         if (so.getStatus() != SalesOrderStatus.DRAFT) {
             throw new BusinessException("Only DRAFT sales orders can be deleted");
         }
-        if (issueRepository.existsBySalesOrderId(id)) {
-            throw new ConflictException("Cannot delete sales order with goods issues");
+        if (issueRepository.existsBySalesOrderIdAndStatusNot(id, GoodsIssueStatus.CANCELLED)) {
+            throw new ConflictException("Cannot delete sales order with active goods issues");
         }
         soRepository.delete(so);
         eventPublisher.publishEvent(AuditEvent.success(

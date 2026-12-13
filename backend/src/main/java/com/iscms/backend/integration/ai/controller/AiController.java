@@ -76,8 +76,9 @@ public class AiController {
     @Operation(summary = "List saved AI recommendations history", description = "Returns paginated persisted AI forecast, reorder, and anomaly scan records.")
     public ResponseEntity<ApiResponse<PageResponse<AiDtos.AiRecommendationHistoryItem>>> listHistory(
             @RequestParam(required = false) String type,
+            @AuthenticationPrincipal UserPrincipal actor,
             @PageableDefault(size = 20) Pageable pageable
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.listHistory(type, pageable)));
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.listHistory(type, actor, pageable)));
     }
 }

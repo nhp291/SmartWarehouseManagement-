@@ -25,6 +25,8 @@ public interface GoodsReceiptRepository extends JpaRepository<GoodsReceipt, Long
 
     boolean existsByPurchaseOrderId(Long purchaseOrderId);
 
+    boolean existsByPurchaseOrderIdAndStatusNot(Long purchaseOrderId, GoodsReceiptStatus status);
+
     boolean existsByWarehouseIdAndStatusIn(Long warehouseId, Collection<GoodsReceiptStatus> statuses);
 
     @Query("SELECT CASE WHEN COUNT(i) > 0 THEN true ELSE false END FROM GoodsReceiptItem i WHERE i.locationId = :locationId")

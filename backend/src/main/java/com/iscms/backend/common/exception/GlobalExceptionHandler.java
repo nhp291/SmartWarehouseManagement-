@@ -5,13 +5,18 @@ import com.iscms.backend.common.api.FieldErrorItem;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -56,12 +61,24 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(code.getCode(), code.getDefaultMessage(), fieldErrors));
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class
+    })
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(Exception ex) {
         ErrorCode code = ErrorCode.INVALID_REQUEST;
         return ResponseEntity
                 .status(code.getHttpStatus())
                 .body(ApiResponse.error(code.getCode(), code.getDefaultMessage(), List.of()));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        ErrorCode code = ErrorCode.INVALID_REQUEST;
+        return ResponseEntity
+                .status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(ApiResponse.error("ERR_METHOD_NOT_ALLOWED", ex.getMessage(), List.of()));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
@@ -80,7 +97,12 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(code.getCode(), code.getDefaultMessage(), List.of()));
     }
 
-    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class})
+    @ExceptionHandler({
+            ObjectOptimisticLockingFailureException.class,
+            OptimisticLockException.class,
+            PessimisticLockingFailureException.class,
+            CannotAcquireLockException.class
+    })
     public ResponseEntity<ApiResponse<Void>> handleOptimisticLock(Exception ex) {
         ErrorCode code = ErrorCode.OPTIMISTIC_LOCK_CONFLICT;
         return ResponseEntity

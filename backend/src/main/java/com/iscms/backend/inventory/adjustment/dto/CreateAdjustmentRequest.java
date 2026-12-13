@@ -1,6 +1,7 @@
 package com.iscms.backend.inventory.adjustment.dto;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -33,6 +34,7 @@ public record CreateAdjustmentRequest(
             String lotNumber,
             @NotNull(message = "quantityDelta is required")
             BigDecimal quantityDelta,
+            @DecimalMin(value = "0.00", message = "unitCost must be >= 0")
             BigDecimal unitCost,
             @Size(max = 500)
             String reason

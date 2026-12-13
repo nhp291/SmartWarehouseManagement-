@@ -121,6 +121,7 @@ public class GoodsReceiptService {
         Map<Long, PurchaseOrderItem> poItemMap = po.getItems().stream()
                 .collect(Collectors.toMap(PurchaseOrderItem::getId, Function.identity()));
 
+        Map<Long, BigDecimal> requestedPerPoItem = new java.util.HashMap<>();
         List<GoodsReceiptItem> items = new ArrayList<>();
         for (CreateGoodsReceiptRequest.GoodsReceiptItemRequest itemReq : request.items()) {
             PurchaseOrderItem poItem = poItemMap.get(itemReq.poItemId());
@@ -130,9 +131,16 @@ public class GoodsReceiptService {
             if (itemReq.locationId() != null) {
                 warehouseQueryService.getActiveLocation(po.getWarehouseId(), itemReq.locationId());
             }
+            BigDecimal shortage = itemReq.shortageQuantity() != null ? itemReq.shortageQuantity() : BigDecimal.ZERO;
+            BigDecimal damaged = itemReq.damagedQuantity() != null ? itemReq.damagedQuantity() : BigDecimal.ZERO;
+            if (itemReq.receivedQuantity().add(shortage).add(damaged).compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessException("Receipt line for PO item " + poItem.getId()
+                        + " must have received, shortage, or damaged quantity > 0");
+            }
             BigDecimal remaining = poItem.getRemainingQuantity();
-            if (itemReq.receivedQuantity().compareTo(remaining) > 0) {
-                throw new BusinessException("Received quantity (" + itemReq.receivedQuantity()
+            BigDecimal cumulative = requestedPerPoItem.merge(poItem.getId(), itemReq.receivedQuantity(), BigDecimal::add);
+            if (cumulative.compareTo(remaining) > 0) {
+                throw new BusinessException("Received quantity (" + cumulative
                         + ") exceeds remaining quantity (" + remaining + ") for PO item " + poItem.getId());
             }
 
@@ -144,8 +152,8 @@ public class GoodsReceiptService {
             grItem.setExpiryDate(itemReq.expiryDate());
             grItem.setExpectedQuantity(remaining);
             grItem.setReceivedQuantity(itemReq.receivedQuantity());
-            grItem.setShortageQuantity(itemReq.shortageQuantity() != null ? itemReq.shortageQuantity() : BigDecimal.ZERO);
-            grItem.setDamagedQuantity(itemReq.damagedQuantity() != null ? itemReq.damagedQuantity() : BigDecimal.ZERO);
+            grItem.setShortageQuantity(shortage);
+            grItem.setDamagedQuantity(damaged);
             grItem.setUnitCost(poItem.getUnitPrice());
             grItem.setConditionNotes(StringUtils.hasText(itemReq.conditionNotes()) ? itemReq.conditionNotes().trim() : null);
             items.add(grItem);

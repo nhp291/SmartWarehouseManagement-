@@ -20,6 +20,7 @@ import com.iscms.backend.purchase.order.entity.PurchaseOrderItem;
 import com.iscms.backend.purchase.order.entity.PurchaseOrderStatus;
 import com.iscms.backend.purchase.order.repository.PurchaseOrderHistoryRepository;
 import com.iscms.backend.purchase.order.repository.PurchaseOrderRepository;
+import com.iscms.backend.purchase.receipt.entity.GoodsReceiptStatus;
 import com.iscms.backend.purchase.receipt.repository.GoodsReceiptRepository;
 import com.iscms.backend.security.auth.service.UserPrincipal;
 import com.iscms.backend.warehouse.service.WarehouseQueryService;
@@ -203,6 +204,7 @@ public class PurchaseOrderService {
     public PurchaseOrderResponse approve(Long id, UserPrincipal actor) {
         PurchaseOrder po = poRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase order not found with id: " + id));
+        warehouseScopeService.assertCanAccessWarehouse(actor, po.getWarehouseId());
         if (po.getStatus() != PurchaseOrderStatus.PENDING) {
             throw new BusinessException("Only PENDING purchase orders can be approved");
         }
@@ -234,6 +236,7 @@ public class PurchaseOrderService {
     public PurchaseOrderResponse reject(Long id, RejectPurchaseOrderRequest request, UserPrincipal actor) {
         PurchaseOrder po = poRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase order not found with id: " + id));
+        warehouseScopeService.assertCanAccessWarehouse(actor, po.getWarehouseId());
         if (po.getStatus() != PurchaseOrderStatus.PENDING) {
             throw new BusinessException("Only PENDING purchase orders can be rejected");
         }
@@ -274,8 +277,8 @@ public class PurchaseOrderService {
         }
         boolean anyReceived = po.getItems().stream()
                 .anyMatch(i -> i.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0);
-        if (anyReceived || receiptRepository.existsByPurchaseOrderId(id)) {
-            throw new BusinessException("Cannot cancel purchase order that already has goods receipts");
+        if (anyReceived || receiptRepository.existsByPurchaseOrderIdAndStatusNot(id, GoodsReceiptStatus.CANCELLED)) {
+            throw new BusinessException("Cannot cancel purchase order that already has active goods receipts");
         }
 
         PurchaseOrderStatus prev = po.getStatus();
@@ -298,8 +301,8 @@ public class PurchaseOrderService {
         if (po.getStatus() != PurchaseOrderStatus.DRAFT) {
             throw new BusinessException("Only DRAFT purchase orders can be deleted");
         }
-        if (receiptRepository.existsByPurchaseOrderId(id)) {
-            throw new ConflictException("Cannot delete purchase order with goods receipts");
+        if (receiptRepository.existsByPurchaseOrderIdAndStatusNot(id, GoodsReceiptStatus.CANCELLED)) {
+            throw new ConflictException("Cannot delete purchase order with active goods receipts");
         }
         poRepository.delete(po);
         eventPublisher.publishEvent(AuditEvent.success(

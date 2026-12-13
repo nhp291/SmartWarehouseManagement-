@@ -161,6 +161,7 @@ public class StockAdjustmentService {
     public StockAdjustmentResponse approve(Long id, UserPrincipal actor) {
         StockAdjustment adj = adjustmentRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Stock adjustment not found with id: " + id));
+        warehouseScopeService.assertCanAccessWarehouse(actor, adj.getWarehouseId());
         if (adj.getStatus() != StockAdjustmentStatus.PENDING) {
             throw new BusinessException("Only PENDING stock adjustments can be approved");
         }
@@ -185,6 +186,7 @@ public class StockAdjustmentService {
     public StockAdjustmentResponse reject(Long id, String reason, UserPrincipal actor) {
         StockAdjustment adj = adjustmentRepository.findWithItemsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Stock adjustment not found with id: " + id));
+        warehouseScopeService.assertCanAccessWarehouse(actor, adj.getWarehouseId());
         if (adj.getStatus() != StockAdjustmentStatus.PENDING) {
             throw new BusinessException("Only PENDING stock adjustments can be rejected");
         }
