@@ -12,6 +12,12 @@ public class TestDatabaseCleaner {
 
     public void resetNonBootstrapData() {
         jdbcTemplate.update("DELETE FROM audit_logs");
+        jdbcTemplate.update("DELETE FROM stock_transfer_items");
+        jdbcTemplate.update("DELETE FROM stock_transfers");
+        jdbcTemplate.update("DELETE FROM stock_adjustment_items");
+        jdbcTemplate.update("DELETE FROM stock_adjustments");
+        jdbcTemplate.update("DELETE FROM stocktake_items");
+        jdbcTemplate.update("DELETE FROM stocktakes");
         jdbcTemplate.update("DELETE FROM goods_issue_items");
         jdbcTemplate.update("DELETE FROM goods_issues");
         jdbcTemplate.update("DELETE FROM sales_order_items");
