@@ -11,7 +11,6 @@ import { NotFoundPage } from '@/features/auth/pages/NotFoundPage'
 import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
 import { PERMISSIONS } from '@/lib/permissions'
-import { ModulePlaceholderPage } from '@/pages/ModulePlaceholderPage'
 
 const UsersPage = lazy(() =>
   import('@/features/users/pages/UsersPage').then((m) => ({ default: m.UsersPage })),
@@ -44,6 +43,41 @@ const WarehousesPage = lazy(() =>
 )
 const InventoryPage = lazy(() =>
   import('@/features/inventory/pages/InventoryPage').then((m) => ({ default: m.InventoryPage })),
+)
+const PurchasesPage = lazy(() =>
+  import('@/features/purchase/pages/PurchasesPage').then((m) => ({ default: m.PurchasesPage })),
+)
+const GoodsReceiptsPage = lazy(() =>
+  import('@/features/purchase/pages/GoodsReceiptsPage').then((m) => ({
+    default: m.GoodsReceiptsPage,
+  })),
+)
+const SalesPage = lazy(() =>
+  import('@/features/sales/pages/SalesPage').then((m) => ({ default: m.SalesPage })),
+)
+const GoodsIssuesPage = lazy(() =>
+  import('@/features/sales/pages/GoodsIssuesPage').then((m) => ({ default: m.GoodsIssuesPage })),
+)
+const StocktakesPage = lazy(() =>
+  import('@/features/warehouse-ops/pages/StocktakesPage').then((m) => ({
+    default: m.StocktakesPage,
+  })),
+)
+const AdjustmentsPage = lazy(() =>
+  import('@/features/warehouse-ops/pages/AdjustmentsPage').then((m) => ({
+    default: m.AdjustmentsPage,
+  })),
+)
+const TransfersPage = lazy(() =>
+  import('@/features/warehouse-ops/pages/TransfersPage').then((m) => ({
+    default: m.TransfersPage,
+  })),
+)
+const ReportsPage = lazy(() =>
+  import('@/features/reports/pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+)
+const AiAnalyticsPage = lazy(() =>
+  import('@/features/ai/pages/AiAnalyticsPage').then((m) => ({ default: m.AiAnalyticsPage })),
 )
 
 function LazyRoute({ children }: { children: React.ReactNode }) {
@@ -154,11 +188,9 @@ export function AppRoutes() {
             <Route
               path="/purchases"
               element={
-                <ModulePlaceholderPage
-                  title="Đơn mua hàng (PO)"
-                  description="Tạo, gửi duyệt, phê duyệt/từ chối và theo dõi tiến độ nhập hàng."
-                  endpointHint="/api/v1/purchases"
-                />
+                <LazyRoute>
+                  <PurchasesPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -167,11 +199,9 @@ export function AppRoutes() {
             <Route
               path="/receipts"
               element={
-                <ModulePlaceholderPage
-                  title="Phiếu nhập kho (GR)"
-                  description="Kiểm đếm hàng hóa từ đơn mua và xác nhận tăng tồn kho."
-                  endpointHint="/api/v1/receipts"
-                />
+                <LazyRoute>
+                  <GoodsReceiptsPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -180,11 +210,9 @@ export function AppRoutes() {
             <Route
               path="/sales"
               element={
-                <ModulePlaceholderPage
-                  title="Đơn bán hàng (SO)"
-                  description="Lập đơn bán, kiểm tra khả dụng và duyệt giữ tồn kho."
-                  endpointHint="/api/v1/sales"
-                />
+                <LazyRoute>
+                  <SalesPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -193,11 +221,9 @@ export function AppRoutes() {
             <Route
               path="/issues"
               element={
-                <ModulePlaceholderPage
-                  title="Phiếu xuất kho (GI)"
-                  description="Chuẩn bị hàng, xác nhận xuất kho và cập nhật giao vận."
-                  endpointHint="/api/v1/issues"
-                />
+                <LazyRoute>
+                  <GoodsIssuesPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -206,11 +232,9 @@ export function AppRoutes() {
             <Route
               path="/stocktakes"
               element={
-                <ModulePlaceholderPage
-                  title="Kiểm kê kho"
-                  description="Lập đợt kiểm kê, ghi nhận số đếm thực tế và chênh lệch."
-                  endpointHint="/api/v1/stocktakes"
-                />
+                <LazyRoute>
+                  <StocktakesPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -219,11 +243,9 @@ export function AppRoutes() {
             <Route
               path="/adjustments"
               element={
-                <ModulePlaceholderPage
-                  title="Điều chỉnh tồn kho"
-                  description="Đề xuất điều chỉnh tăng/giảm, phê duyệt maker-checker và ghi nhận biến động."
-                  endpointHint="/api/v1/adjustments"
-                />
+                <LazyRoute>
+                  <AdjustmentsPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -232,11 +254,9 @@ export function AppRoutes() {
             <Route
               path="/transfers"
               element={
-                <ModulePlaceholderPage
-                  title="Điều chuyển kho"
-                  description="Luân chuyển hàng hóa giữa các kho và theo dõi hàng đang đi đường."
-                  endpointHint="/api/v1/transfers"
-                />
+                <LazyRoute>
+                  <TransfersPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -245,11 +265,9 @@ export function AppRoutes() {
             <Route
               path="/reports"
               element={
-                <ModulePlaceholderPage
-                  title="Báo cáo vận hành"
-                  description="Báo cáo tồn kho, nhập xuất, hiệu suất nhà cung cấp và xuất CSV."
-                  endpointHint="/api/v1/reports"
-                />
+                <LazyRoute>
+                  <ReportsPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -269,11 +287,9 @@ export function AppRoutes() {
             <Route
               path="/ai"
               element={
-                <ModulePlaceholderPage
-                  title="AI Analytics & Assistant"
-                  description="Dự báo nhu cầu 7/14/30 ngày, gợi ý đặt hàng, phát hiện bất thường và trợ lý AI."
-                  endpointHint="/api/v1/ai"
-                />
+                <LazyRoute>
+                  <AiAnalyticsPage />
+                </LazyRoute>
               }
             />
           </Route>
