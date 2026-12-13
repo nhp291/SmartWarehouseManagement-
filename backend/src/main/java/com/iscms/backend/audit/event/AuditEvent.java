@@ -85,6 +85,12 @@ public record AuditEvent(
         if (name.startsWith("WAREHOUSE_")) {
             return "WAREHOUSE";
         }
+        if (name.startsWith("PO_") || name.startsWith("RECEIPT_")) {
+            return "PURCHASE";
+        }
+        if (name.startsWith("SO_") || name.startsWith("ISSUE_")) {
+            return "SALES";
+        }
         return "SYSTEM";
     }
 }
