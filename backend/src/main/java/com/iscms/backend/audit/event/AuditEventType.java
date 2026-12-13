@@ -1,0 +1,17 @@
+package com.iscms.backend.audit.event;
+
+public enum AuditEventType {
+    LOGIN_SUCCESS,
+    LOGIN_FAILURE,
+    LOGOUT,
+    PASSWORD_CHANGE,
+    USER_CREATE,
+    USER_UPDATE,
+    USER_STATUS_CHANGE,
+    USER_ROLE_CHANGE,
+    USER_PASSWORD_RESET,
+    ROLE_CREATE,
+    ROLE_UPDATE,
+    ROLE_DELETE,
+    ROLE_PERMISSION_CHANGE
+}
