@@ -77,6 +77,14 @@ public record AuditEvent(
         if (name.startsWith("ROLE_")) {
             return "RBAC";
         }
+        if (name.startsWith("CATEGORY_") || name.startsWith("UNIT_")
+                || name.startsWith("PRODUCT_") || name.startsWith("SUPPLIER_")
+                || name.startsWith("CUSTOMER_")) {
+            return "MASTER_DATA";
+        }
+        if (name.startsWith("WAREHOUSE_")) {
+            return "WAREHOUSE";
+        }
         return "SYSTEM";
     }
 }

@@ -12,7 +12,16 @@ public class TestDatabaseCleaner {
 
     public void resetNonBootstrapData() {
         jdbcTemplate.update("DELETE FROM audit_logs");
+        jdbcTemplate.update("DELETE FROM password_reset_tokens");
         jdbcTemplate.update("DELETE FROM refresh_tokens");
+        jdbcTemplate.update("DELETE FROM user_warehouses");
+        jdbcTemplate.update("DELETE FROM warehouse_locations");
+        jdbcTemplate.update("DELETE FROM warehouses");
+        jdbcTemplate.update("DELETE FROM products");
+        jdbcTemplate.update("DELETE FROM categories");
+        jdbcTemplate.update("DELETE FROM units");
+        jdbcTemplate.update("DELETE FROM suppliers");
+        jdbcTemplate.update("DELETE FROM customers");
         jdbcTemplate.update("DELETE FROM user_roles WHERE user_id IN (SELECT id FROM users WHERE username <> 'testadmin')");
         jdbcTemplate.update("DELETE FROM users WHERE username <> 'testadmin'");
         jdbcTemplate.update(
