@@ -1,4 +1,6 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { TableSkeleton } from '@/components/common/LoadingSkeleton'
 import { AppShell } from '@/components/layout/AppShell'
 import { PermissionRoute } from '@/features/auth/components/PermissionRoute'
 import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute'
@@ -10,6 +12,25 @@ import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
 import { PERMISSIONS } from '@/lib/permissions'
 import { ModulePlaceholderPage } from '@/pages/ModulePlaceholderPage'
+
+const UsersPage = lazy(() =>
+  import('@/features/users/pages/UsersPage').then((m) => ({ default: m.UsersPage })),
+)
+const RolesPage = lazy(() =>
+  import('@/features/roles/pages/RolesPage').then((m) => ({ default: m.RolesPage })),
+)
+const NotificationsPage = lazy(() =>
+  import('@/features/notifications/pages/NotificationsPage').then((m) => ({
+    default: m.NotificationsPage,
+  })),
+)
+const ProfilePage = lazy(() =>
+  import('@/features/profile/pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+)
+
+function LazyRoute({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<TableSkeleton rows={6} columns={4} />}>{children}</Suspense>
+}
 
 export function AppRoutes() {
   return (
@@ -27,11 +48,9 @@ export function AppRoutes() {
             <Route
               path="/users"
               element={
-                <ModulePlaceholderPage
-                  title="Quản lý người dùng"
-                  description="Tạo tài khoản, cập nhật trạng thái, gán vai trò và đặt lại mật khẩu."
-                  endpointHint="/api/v1/users"
-                />
+                <LazyRoute>
+                  <UsersPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -40,11 +59,9 @@ export function AppRoutes() {
             <Route
               path="/roles"
               element={
-                <ModulePlaceholderPage
-                  title="Vai trò & Phân quyền"
-                  description="Quản lý 7 vai trò hệ thống, custom roles và ma trận quyền RBAC."
-                  endpointHint="/api/v1/roles & /api/v1/permissions"
-                />
+                <LazyRoute>
+                  <RolesPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -259,11 +276,9 @@ export function AppRoutes() {
             <Route
               path="/notifications"
               element={
-                <ModulePlaceholderPage
-                  title="Trung tâm thông báo"
-                  description="Theo dõi thông báo phê duyệt, tồn kho thấp và nhập xuất kho."
-                  endpointHint="/api/v1/notifications"
-                />
+                <LazyRoute>
+                  <NotificationsPage />
+                </LazyRoute>
               }
             />
           </Route>
@@ -271,11 +286,9 @@ export function AppRoutes() {
           <Route
             path="/profile"
             element={
-              <ModulePlaceholderPage
-                title="Hồ sơ cá nhân & Cài đặt"
-                description="Cập nhật thông tin cá nhân, đổi mật khẩu và quản lý phiên đăng nhập."
-                endpointHint="/api/v1/auth/me & /api/v1/auth/sessions"
-              />
+              <LazyRoute>
+                <ProfilePage />
+              </LazyRoute>
             }
           />
 
