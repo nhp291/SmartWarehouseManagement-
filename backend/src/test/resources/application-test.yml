@@ -29,3 +29,7 @@ app:
       username: testadmin
       email: testadmin@iscms.local
       password: TestAdmin@123
+  ai-service:
+    internal-api-key: test-internal-ai-key
+    connect-timeout-ms: 2000
+    read-timeout-ms: 5000

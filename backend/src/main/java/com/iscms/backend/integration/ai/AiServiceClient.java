@@ -30,19 +30,19 @@ public class AiServiceClient {
     }
 
     public AiDtos.ForecastResult forecast(AiDtos.FastApiForecastRequest request) {
-        return postForObject("/api/v1/forecast", request, AiDtos.ForecastResult.class);
+        return postForObject("/internal/v1/forecast", request, AiDtos.ForecastResult.class);
     }
 
     public AiDtos.ReorderResult reorderRecommendations(AiDtos.FastApiReorderRequest request) {
-        return postForObject("/api/v1/reorder-recommendations", request, AiDtos.ReorderResult.class);
+        return postForObject("/internal/v1/reorder", request, AiDtos.ReorderResult.class);
     }
 
     public AiDtos.AnomalyResult detectAnomalies(AiDtos.FastApiAnomalyRequest request) {
-        return postForObject("/api/v1/anomalies", request, AiDtos.AnomalyResult.class);
+        return postForObject("/internal/v1/anomaly-detection", request, AiDtos.AnomalyResult.class);
     }
 
     public AiDtos.AssistantResult askAssistant(AiDtos.FastApiAssistantRequest request) {
-        return postForObject("/api/v1/assistant", request, AiDtos.AssistantResult.class);
+        return postForObject("/internal/v1/chat", request, AiDtos.AssistantResult.class);
     }
 
     private <T> T postForObject(String path, Object body, Class<T> responseType) {

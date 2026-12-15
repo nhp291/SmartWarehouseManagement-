@@ -79,4 +79,4 @@ def test_assistant_respects_denied_scopes():
     assert res.status_code == 200
     data = res.json()
     assert "PURCHASE" in data["denied_scopes"]
-    assert "low-stock count=1" in data["answer"]
+    assert "tồn thấp: 1" in data["answer"]

@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.core.security import verify_internal_api_key
 from app.schemas.ai import (
     AnomalyRequest,
     AnomalyResponse,
@@ -17,7 +18,7 @@ from app.services.analytics import (
     detect_anomalies,
 )
 
-router = APIRouter(tags=["AI Analytics"])
+router = APIRouter(tags=["AI Analytics"], dependencies=[Depends(verify_internal_api_key)])
 
 
 @router.post("/forecast", response_model=ForecastResponse)
