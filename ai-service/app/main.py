@@ -1,6 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.internal_v1.router import internal_v1_router
+from app.api.v1.health import router as health_router
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
 
@@ -8,8 +10,8 @@ settings = get_settings()
 
 app = FastAPI(
     title="ISCMS AI Service",
-    description="Independent AI service for Forecasting, Reorder Recommendation, and Anomaly Detection",
-    version="0.1.0",
+    description="Independent AI service for Demand Forecasting, Smart Reorder, Anomaly Detection, and RBAC-grounded Assistant",
+    version="1.0.0",
 )
 
 app.add_middleware(
@@ -20,4 +22,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(health_router)
 app.include_router(api_v1_router)
+app.include_router(internal_v1_router)

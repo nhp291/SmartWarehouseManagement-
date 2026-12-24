@@ -1,9 +1,35 @@
 spring:
   datasource:
-    url: jdbc:h2:mem:iscms_test;MODE=MySQL;DB_CLOSE_DELAY=-1
-    username: sa
-    password:
-    driver-class-name: org.h2.Driver
+    url: jdbc:mysql://${TEST_DB_HOST:localhost}:${TEST_DB_PORT:3306}/${TEST_DB_NAME:iscms_test}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8
+    username: ${TEST_DB_USERNAME:iscms_test_user}
+    password: ${TEST_DB_PASSWORD:iscms_test_password}
+    driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    clean-disabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+app:
+  jwt:
+    secret: test-only-iscms-jwt-secret-key-at-least-256-bits-long-123456
+    access-expiration-ms: 900000
+    refresh-expiration-ms: 604800000
+  bootstrap:
+    admin:
+      username: testadmin
+      email: testadmin@iscms.local
+      password: TestAdmin@123
+  ai-service:
+    internal-api-key: test-internal-ai-key
+    connect-timeout-ms: 2000
+    read-timeout-ms: 5000
