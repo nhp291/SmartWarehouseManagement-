@@ -62,7 +62,7 @@ export function LoginPage() {
   return (
     <AuthLayout
       title="Đăng nhập hệ thống"
-      subtitle="Sử dụng tài khoản nội bộ (username hoặc email) để truy cập ISCMS."
+      subtitle=""
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         {serverError && (

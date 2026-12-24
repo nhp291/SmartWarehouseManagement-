@@ -11,6 +11,7 @@ import com.iscms.backend.security.auth.dto.LogoutRequest;
 import com.iscms.backend.security.auth.dto.RefreshTokenRequest;
 import com.iscms.backend.security.auth.dto.SessionResponse;
 import com.iscms.backend.security.auth.dto.UpdateProfileRequest;
+import com.iscms.backend.security.auth.dto.VerifyResetTokenRequest;
 
 import java.util.List;
 
@@ -31,6 +32,8 @@ public interface AuthService {
     void changePassword(ChangePasswordRequest request, UserPrincipal principal, String ipAddress);
 
     ForgotPasswordResponse forgotPassword(ForgotPasswordRequest request, String ipAddress);
+
+    void verifyResetToken(VerifyResetTokenRequest request);
 
     void resetPassword(ConfirmResetPasswordRequest request, String ipAddress);
 

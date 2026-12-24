@@ -12,6 +12,7 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
   const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission)
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
@@ -22,7 +23,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         .filter((item) => !item.permissions || hasAnyPermission(item.permissions))
         .map((item) => ({ ...item, groupTitle: group.title })),
     )
-  }, [hasAnyPermission])
+  }, [hasAnyPermission, user])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

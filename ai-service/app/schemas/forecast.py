@@ -1,9 +1,20 @@
-from pydantic import BaseModel, Field
+from datetime import date as date_type
+
+from pydantic import BaseModel, Field, field_validator
 
 
 class DailyDemandPoint(BaseModel):
     date: str
     outbound_quantity: float = Field(ge=0)
+
+    @field_validator("date")
+    @classmethod
+    def validate_iso_date(cls, value: str) -> str:
+        try:
+            date_type.fromisoformat(value[:10])
+        except ValueError as exc:
+            raise ValueError(f"Invalid ISO date format: {value!r} (expected YYYY-MM-DD)") from exc
+        return value
 
 
 class ForecastRequest(BaseModel):

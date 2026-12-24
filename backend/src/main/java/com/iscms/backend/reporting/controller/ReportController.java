@@ -111,9 +111,13 @@ public class ReportController {
             @RequestParam(required = false) LocalDate toDate,
             @AuthenticationPrincipal UserPrincipal actor
     ) {
-        byte[] csv = reportingService.exportReportCsv(type, warehouseId, fromDate, toDate, actor);
+        String normalizedType = switch (type == null ? "" : type.trim().toUpperCase()) {
+            case "INVENTORY", "MOVEMENTS", "PURCHASES", "SALES" -> type.trim().toLowerCase();
+            default -> "movements";
+        };
+        byte[] csv = reportingService.exportReportCsv(normalizedType, warehouseId, fromDate, toDate, actor);
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"iscms-" + type.toLowerCase() + "-report.csv\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"iscms-" + normalizedType + "-report.csv\"")
                 .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
                 .body(csv);
     }

@@ -41,7 +41,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        boolean isDevProfile = Arrays.asList(environment.getActiveProfiles()).contains("dev");
+        List<String> activeProfiles = Arrays.asList(environment.getActiveProfiles());
+        boolean allowSwagger = activeProfiles.contains("dev") || activeProfiles.contains("docker");
 
         return http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -56,11 +57,12 @@ public class SecurityConfig {
                             "/api/v1/auth/login",
                             "/api/v1/auth/refresh",
                             "/api/v1/auth/forgot-password",
+                            "/api/v1/auth/verify-reset-token",
                             "/api/v1/auth/reset-password",
                             "/api/v1/health/**",
                             "/actuator/health"
                     ).permitAll();
-                    if (isDevProfile) {
+                    if (allowSwagger) {
                         auth.requestMatchers(
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",

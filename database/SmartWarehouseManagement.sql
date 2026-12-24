@@ -1,20 +1,19 @@
-CREATE DATABASE IF NOT EXISTS SmartWarehouseManagement
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE SmartWarehouseManagement;
+
+CREATE DATABASE IF NOT EXISTS iscms_db
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
+USE iscms_db;
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
-DROP TABLE IF EXISTS ai_assistant_messages;
-DROP TABLE IF EXISTS ai_assistant_conversations;
-DROP TABLE IF EXISTS ai_anomalies;
-DROP TABLE IF EXISTS ai_reorder_recommendations;
-DROP TABLE IF EXISTS ai_forecasts;
+-- Drop all 38 tables in safe reverse dependency order
+DROP TABLE IF EXISTS ai_inventory_alerts;
+DROP TABLE IF EXISTS ai_messages;
+DROP TABLE IF EXISTS ai_conversations;
+DROP TABLE IF EXISTS ai_recommendations;
 DROP TABLE IF EXISTS notifications;
-DROP TABLE IF EXISTS audit_logs;
-DROP TABLE IF EXISTS user_sessions;
-DROP TABLE IF EXISTS password_reset_tokens;
-DROP TABLE IF EXISTS stock_movements;
 DROP TABLE IF EXISTS stock_transfer_items;
 DROP TABLE IF EXISTS stock_transfers;
 DROP TABLE IF EXISTS stock_adjustment_items;
@@ -27,689 +26,1295 @@ DROP TABLE IF EXISTS sales_order_items;
 DROP TABLE IF EXISTS sales_orders;
 DROP TABLE IF EXISTS goods_receipt_items;
 DROP TABLE IF EXISTS goods_receipts;
+DROP TABLE IF EXISTS purchase_order_history;
 DROP TABLE IF EXISTS purchase_order_items;
 DROP TABLE IF EXISTS purchase_orders;
-DROP TABLE IF EXISTS approval_records;
-DROP TABLE IF EXISTS inventory;
+DROP TABLE IF EXISTS stock_movements;
+DROP TABLE IF EXISTS stock_balances;
+DROP TABLE IF EXISTS user_warehouses;
 DROP TABLE IF EXISTS warehouse_locations;
 DROP TABLE IF EXISTS warehouses;
 DROP TABLE IF EXISTS customers;
-DROP TABLE IF EXISTS products;
-DROP TABLE IF EXISTS categories;
 DROP TABLE IF EXISTS suppliers;
+DROP TABLE IF EXISTS products;
 DROP TABLE IF EXISTS units;
-DROP TABLE IF EXISTS role_permissions;
+DROP TABLE IF EXISTS categories;
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS password_reset_tokens;
+DROP TABLE IF EXISTS refresh_tokens;
 DROP TABLE IF EXISTS user_roles;
-DROP TABLE IF EXISTS permissions;
-DROP TABLE IF EXISTS roles;
 DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS role_permissions;
+DROP TABLE IF EXISTS roles;
+DROP TABLE IF EXISTS permissions;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- 1. SECURITY / RBAC
-CREATE TABLE users (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  username VARCHAR(50) NOT NULL UNIQUE,
-  email VARCHAR(150) NOT NULL UNIQUE,
-  password_hash VARCHAR(255) NOT NULL,
-  full_name VARCHAR(150) NOT NULL,
-  phone VARCHAR(30),
-  avatar_url VARCHAR(500),
-  status ENUM('ACTIVE','INACTIVE','LOCKED','PENDING') NOT NULL DEFAULT 'PENDING',
-  failed_login_attempts INT NOT NULL DEFAULT 0,
-  locked_until DATETIME NULL,
-  last_login_at DATETIME NULL,
-  password_changed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  deleted_at DATETIME NULL,
-  INDEX idx_users_status(status),
-  INDEX idx_users_full_name(full_name)
-) ENGINE=InnoDB;
 
-CREATE TABLE roles (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  role_code VARCHAR(50) NOT NULL UNIQUE,
-  role_name VARCHAR(100) NOT NULL,
-  description VARCHAR(500),
-  is_system_role BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V1__init_auth_rbac_audit.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V1: Auth, RBAC, and Audit schema
+-- Engine: InnoDB | Charset: utf8mb4_unicode_ci
+-- ============================================================
 
 CREATE TABLE permissions (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  permission_code VARCHAR(80) NOT NULL UNIQUE,
-  permission_name VARCHAR(150) NOT NULL,
-  module VARCHAR(60) NOT NULL,
-  description VARCHAR(500),
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_permissions_module(module)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    code VARCHAR(100) NOT NULL,
+    resource VARCHAR(50) NOT NULL,
+    action VARCHAR(50) NOT NULL,
+    description VARCHAR(255) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_permissions PRIMARY KEY (id),
+    CONSTRAINT uk_permissions_code UNIQUE (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE user_roles (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  role_id BIGINT UNSIGNED NOT NULL,
-  assigned_by BIGINT UNSIGNED NULL,
-  assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_user_role(user_id, role_id),
-  CONSTRAINT fk_user_roles_user FOREIGN KEY(user_id) REFERENCES users(id),
-  CONSTRAINT fk_user_roles_role FOREIGN KEY(role_id) REFERENCES roles(id),
-  CONSTRAINT fk_user_roles_assigner FOREIGN KEY(assigned_by) REFERENCES users(id)
-) ENGINE=InnoDB;
+CREATE INDEX idx_permissions_resource ON permissions (resource);
+
+CREATE TABLE roles (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    description VARCHAR(255) NULL,
+    is_system BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_roles PRIMARY KEY (id),
+    CONSTRAINT uk_roles_code UNIQUE (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE role_permissions (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  role_id BIGINT UNSIGNED NOT NULL,
-  permission_id BIGINT UNSIGNED NOT NULL,
-  granted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_role_permission(role_id, permission_id),
-  CONSTRAINT fk_role_permissions_role FOREIGN KEY(role_id) REFERENCES roles(id),
-  CONSTRAINT fk_role_permissions_permission FOREIGN KEY(permission_id) REFERENCES permissions(id)
-) ENGINE=InnoDB;
+    role_id BIGINT NOT NULL,
+    permission_id BIGINT NOT NULL,
+    CONSTRAINT pk_role_permissions PRIMARY KEY (role_id, permission_id),
+    CONSTRAINT fk_role_permissions_role FOREIGN KEY (role_id) REFERENCES roles (id) ON DELETE CASCADE,
+    CONSTRAINT fk_role_permissions_permission FOREIGN KEY (permission_id) REFERENCES permissions (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE users (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    username VARCHAR(50) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(150) NOT NULL,
+    phone VARCHAR(30) NULL,
+    status VARCHAR(20) NOT NULL,
+    failed_login_attempts INT NOT NULL DEFAULT 0,
+    last_failed_login_at DATETIME(6) NULL,
+    locked_until DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_users PRIMARY KEY (id),
+    CONSTRAINT uk_users_username UNIQUE (username),
+    CONSTRAINT uk_users_email UNIQUE (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_users_status ON users (status);
+
+CREATE TABLE user_roles (
+    user_id BIGINT NOT NULL,
+    role_id BIGINT NOT NULL,
+    CONSTRAINT pk_user_roles PRIMARY KEY (user_id, role_id),
+    CONSTRAINT fk_user_roles_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT fk_user_roles_role FOREIGN KEY (role_id) REFERENCES roles (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE refresh_tokens (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    token_hash VARCHAR(64) NOT NULL,
+    family_id VARCHAR(36) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    revoked_at DATETIME(6) NULL,
+    replaced_by_token_hash VARCHAR(64) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_refresh_tokens PRIMARY KEY (id),
+    CONSTRAINT uk_refresh_tokens_token_hash UNIQUE (token_hash),
+    CONSTRAINT fk_refresh_tokens_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens (user_id);
+CREATE INDEX idx_refresh_tokens_family_id ON refresh_tokens (family_id);
+
+CREATE TABLE audit_logs (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_type VARCHAR(80) NOT NULL,
+    actor_user_id BIGINT NULL,
+    actor_username VARCHAR(100) NULL,
+    target_type VARCHAR(50) NULL,
+    target_id VARCHAR(100) NULL,
+    status VARCHAR(20) NOT NULL,
+    detail VARCHAR(500) NULL,
+    ip_address VARCHAR(64) NULL,
+    trace_id VARCHAR(64) NULL,
+    created_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_audit_logs PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_audit_logs_event_type ON audit_logs (event_type);
+CREATE INDEX idx_audit_logs_actor_user_id ON audit_logs (actor_user_id);
+CREATE INDEX idx_audit_logs_created_at ON audit_logs (created_at);
+
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V2__seed_permissions_and_roles.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V2: Seed default permissions and system roles
+-- ============================================================
+
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('USER_READ', 'USER', 'READ', 'View user accounts and details', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('USER_CREATE', 'USER', 'CREATE', 'Create new user accounts', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('USER_UPDATE', 'USER', 'UPDATE', 'Update user profile information', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('USER_LOCK', 'USER', 'LOCK', 'Activate, deactivate, or lock user accounts', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('USER_ROLE_ASSIGN', 'USER', 'ROLE_ASSIGN', 'Assign or update roles for a user', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('USER_RESET_PASSWORD', 'USER', 'RESET_PASSWORD', 'Reset password for a user account', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ROLE_READ', 'ROLE', 'READ', 'View roles and assigned permissions', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ROLE_MANAGE', 'ROLE', 'MANAGE', 'Create, update, delete roles and assign permissions', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PERMISSION_READ', 'PERMISSION', 'READ', 'View available system permissions', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT INTO roles (code, name, description, is_system, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('ADMIN', 'System Administrator', 'Full system administration and access control', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('WAREHOUSE_MANAGER', 'Warehouse Manager', 'Oversees warehouse operations, stocktake, and approvals', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('WAREHOUSE_STAFF', 'Warehouse Staff', 'Handles receiving, putaway, picking, and stock movements', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PURCHASER', 'Purchaser', 'Manages suppliers and purchase orders', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SALES', 'Sales', 'Manages customers and sales orders', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ACCOUNTANT', 'Accountant', 'Reviews inventory valuation, purchasing, and financial reports', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('VIEWER', 'Viewer', 'Read-only access to operational views and dashboards', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code = 'ADMIN';
+
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V3__phase_b_auth_rbac_audit_extensions.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V3: Phase B - Align 7 system roles, password reset tokens,
+-- session metadata on refresh_tokens, and audit_logs extensions
+-- ============================================================
+
+-- 1. Ensure the 7 standard Prompt 4 roles exist
+INSERT INTO roles (code, name, description, is_system, created_at, created_by, updated_at, updated_by, version)
+SELECT 'MANAGER', 'Manager', 'Operational approval and oversight manager', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0
+WHERE NOT EXISTS (SELECT 1 FROM roles WHERE code = 'MANAGER');
+
+INSERT INTO roles (code, name, description, is_system, created_at, created_by, updated_at, updated_by, version)
+SELECT 'PURCHASING_STAFF', 'Purchasing Staff', 'Creates and submits purchase orders', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0
+WHERE NOT EXISTS (SELECT 1 FROM roles WHERE code = 'PURCHASING_STAFF');
+
+INSERT INTO roles (code, name, description, is_system, created_at, created_by, updated_at, updated_by, version)
+SELECT 'SALES_STAFF', 'Sales Staff', 'Creates and submits sales orders', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0
+WHERE NOT EXISTS (SELECT 1 FROM roles WHERE code = 'SALES_STAFF');
+
+INSERT INTO roles (code, name, description, is_system, created_at, created_by, updated_at, updated_by, version)
+SELECT 'INVENTORY_CLERK', 'Inventory Clerk', 'Manages stocktakes and inventory checks', TRUE, UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0
+WHERE NOT EXISTS (SELECT 1 FROM roles WHERE code = 'INVENTORY_CLERK');
+
+-- 2. Migrate any legacy user_roles mappings before removing legacy roles
+INSERT IGNORE INTO user_roles (user_id, role_id)
+SELECT ur.user_id, r_new.id
+FROM user_roles ur
+JOIN roles r_old ON ur.role_id = r_old.id
+JOIN roles r_new ON r_new.code = 'PURCHASING_STAFF'
+WHERE r_old.code = 'PURCHASER';
+
+INSERT IGNORE INTO user_roles (user_id, role_id)
+SELECT ur.user_id, r_new.id
+FROM user_roles ur
+JOIN roles r_old ON ur.role_id = r_old.id
+JOIN roles r_new ON r_new.code = 'SALES_STAFF'
+WHERE r_old.code = 'SALES';
+
+DELETE ur FROM user_roles ur
+JOIN roles r ON ur.role_id = r.id
+WHERE r.code IN ('PURCHASER', 'SALES', 'ACCOUNTANT', 'VIEWER');
+
+DELETE rp FROM role_permissions rp
+JOIN roles r ON rp.role_id = r.id
+WHERE r.code IN ('PURCHASER', 'SALES', 'ACCOUNTANT', 'VIEWER');
+
+DELETE FROM roles
+WHERE code IN ('PURCHASER', 'SALES', 'ACCOUNTANT', 'VIEWER');
+
+-- 3. Password reset tokens (SHA-256 hashed)
 CREATE TABLE password_reset_tokens (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  token_hash VARCHAR(255) NOT NULL UNIQUE,
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_reset_user FOREIGN KEY(user_id) REFERENCES users(id),
-  INDEX idx_reset_expiry(expires_at)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    token_hash VARCHAR(64) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    used BOOLEAN NOT NULL DEFAULT FALSE,
+    used_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_password_reset_tokens PRIMARY KEY (id),
+    CONSTRAINT uk_password_reset_tokens_hash UNIQUE (token_hash),
+    CONSTRAINT fk_password_reset_tokens_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE user_sessions (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  refresh_token_hash VARCHAR(255) NULL,
-  ip_address VARCHAR(45),
-  user_agent VARCHAR(500),
-  expires_at DATETIME NOT NULL,
-  revoked_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_sessions_user FOREIGN KEY(user_id) REFERENCES users(id),
-  INDEX idx_sessions_user(user_id),
-  INDEX idx_sessions_expiry(expires_at)
-) ENGINE=InnoDB;
+CREATE INDEX idx_password_reset_tokens_user_id ON password_reset_tokens (user_id);
 
--- 2. MASTER DATA
-CREATE TABLE units (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  unit_code VARCHAR(20) NOT NULL UNIQUE,
-  unit_name VARCHAR(80) NOT NULL,
-  description VARCHAR(255),
-  is_active BOOLEAN NOT NULL DEFAULT TRUE
-) ENGINE=InnoDB;
+-- 4. Session metadata on refresh_tokens
+ALTER TABLE refresh_tokens
+    ADD COLUMN ip_address VARCHAR(64) NULL AFTER replaced_by_token_hash,
+    ADD COLUMN user_agent VARCHAR(255) NULL AFTER ip_address,
+    ADD COLUMN last_used_at DATETIME(6) NULL AFTER user_agent;
 
+-- 5. Module and before/after snapshots on audit_logs
+ALTER TABLE audit_logs
+    ADD COLUMN module VARCHAR(50) NULL AFTER event_type,
+    ADD COLUMN old_value TEXT NULL AFTER detail,
+    ADD COLUMN new_value TEXT NULL AFTER old_value;
+
+CREATE INDEX idx_audit_logs_module ON audit_logs (module);
+
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V4__phase_c_masterdata_and_warehouse.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V4: Phase C - Master Data & Warehouse Management + Permissions
+-- ============================================================
+
+-- 1. Seed Master Data & Warehouse permissions
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('PRODUCT_READ', 'PRODUCT', 'READ', 'View products and details', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PRODUCT_CREATE', 'PRODUCT', 'CREATE', 'Create new products', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PRODUCT_UPDATE', 'PRODUCT', 'UPDATE', 'Update product details and status', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PRODUCT_DELETE', 'PRODUCT', 'DELETE', 'Delete unreferenced products', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('CATEGORY_READ', 'CATEGORY', 'READ', 'View product categories', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('CATEGORY_MANAGE', 'CATEGORY', 'MANAGE', 'Create, update, and delete categories', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('UNIT_READ', 'UNIT', 'READ', 'View units of measure', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('UNIT_MANAGE', 'UNIT', 'MANAGE', 'Create, update, and delete units of measure', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SUPPLIER_READ', 'SUPPLIER', 'READ', 'View suppliers and history', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SUPPLIER_CREATE', 'SUPPLIER', 'CREATE', 'Create new suppliers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SUPPLIER_UPDATE', 'SUPPLIER', 'UPDATE', 'Update supplier details and status', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SUPPLIER_DELETE', 'SUPPLIER', 'DELETE', 'Delete unreferenced suppliers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('CUSTOMER_READ', 'CUSTOMER', 'READ', 'View customers and sales history', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('CUSTOMER_CREATE', 'CUSTOMER', 'CREATE', 'Create new customers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('CUSTOMER_UPDATE', 'CUSTOMER', 'UPDATE', 'Update customer details and status', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('CUSTOMER_DELETE', 'CUSTOMER', 'DELETE', 'Delete unreferenced customers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('WAREHOUSE_READ', 'WAREHOUSE', 'READ', 'View warehouses and storage locations', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('WAREHOUSE_MANAGE', 'WAREHOUSE', 'MANAGE', 'Create, update, and delete warehouses and locations', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('WAREHOUSE_SCOPE_ASSIGN', 'WAREHOUSE', 'SCOPE_ASSIGN', 'Assign warehouse access scopes to users', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+-- Assign all Phase C permissions to ADMIN
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code = 'ADMIN'
+  AND p.resource IN ('PRODUCT', 'CATEGORY', 'UNIT', 'SUPPLIER', 'CUSTOMER', 'WAREHOUSE');
+
+-- Assign permissions to MANAGER
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'USER_READ', 'ROLE_READ',
+    'PRODUCT_READ', 'PRODUCT_CREATE', 'PRODUCT_UPDATE',
+    'CATEGORY_READ', 'CATEGORY_MANAGE',
+    'UNIT_READ', 'UNIT_MANAGE',
+    'SUPPLIER_READ', 'SUPPLIER_CREATE', 'SUPPLIER_UPDATE',
+    'CUSTOMER_READ', 'CUSTOMER_CREATE', 'CUSTOMER_UPDATE',
+    'WAREHOUSE_READ', 'WAREHOUSE_MANAGE', 'WAREHOUSE_SCOPE_ASSIGN'
+)
+WHERE r.code = 'MANAGER';
+
+-- Assign permissions to WAREHOUSE_MANAGER
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'PRODUCT_READ', 'CATEGORY_READ', 'UNIT_READ', 'SUPPLIER_READ', 'CUSTOMER_READ',
+    'WAREHOUSE_READ', 'WAREHOUSE_MANAGE', 'WAREHOUSE_SCOPE_ASSIGN'
+)
+WHERE r.code = 'WAREHOUSE_MANAGER';
+
+-- Assign read permissions to operational staff roles
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('PRODUCT_READ', 'CATEGORY_READ', 'UNIT_READ', 'WAREHOUSE_READ')
+WHERE r.code IN ('WAREHOUSE_STAFF', 'INVENTORY_CLERK');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'PRODUCT_READ', 'CATEGORY_READ', 'UNIT_READ', 'WAREHOUSE_READ',
+    'SUPPLIER_READ', 'SUPPLIER_CREATE', 'SUPPLIER_UPDATE'
+)
+WHERE r.code = 'PURCHASING_STAFF';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'PRODUCT_READ', 'CATEGORY_READ', 'UNIT_READ', 'WAREHOUSE_READ',
+    'CUSTOMER_READ', 'CUSTOMER_CREATE', 'CUSTOMER_UPDATE'
+)
+WHERE r.code = 'SALES_STAFF';
+
+-- 2. Master Data tables
 CREATE TABLE categories (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  parent_id BIGINT UNSIGNED NULL,
-  category_code VARCHAR(30) NOT NULL UNIQUE,
-  category_name VARCHAR(120) NOT NULL,
-  description VARCHAR(500),
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_categories_parent FOREIGN KEY(parent_id) REFERENCES categories(id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    description VARCHAR(500) NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_categories PRIMARY KEY (id),
+    CONSTRAINT uk_categories_code UNIQUE (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE suppliers (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  supplier_code VARCHAR(30) NOT NULL UNIQUE,
-  supplier_name VARCHAR(180) NOT NULL,
-  tax_code VARCHAR(30),
-  contact_person VARCHAR(120),
-  phone VARCHAR(30),
-  email VARCHAR(150),
-  address VARCHAR(500),
-  payment_terms VARCHAR(150),
-  notes TEXT,
-  status ENUM('ACTIVE','INACTIVE','BLACKLISTED') NOT NULL DEFAULT 'ACTIVE',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_suppliers_name(supplier_name)
-) ENGINE=InnoDB;
-
-CREATE TABLE customers (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  customer_code VARCHAR(30) NOT NULL UNIQUE,
-  customer_name VARCHAR(180) NOT NULL,
-  customer_type ENUM('INDIVIDUAL','BUSINESS') NOT NULL DEFAULT 'BUSINESS',
-  tax_code VARCHAR(30),
-  contact_person VARCHAR(120),
-  phone VARCHAR(30),
-  email VARCHAR(150),
-  address VARCHAR(500),
-  notes TEXT,
-  status ENUM('ACTIVE','INACTIVE') NOT NULL DEFAULT 'ACTIVE',
-  created_by BIGINT UNSIGNED NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_customers_creator FOREIGN KEY(created_by) REFERENCES users(id),
-  INDEX idx_customers_name(customer_name)
-) ENGINE=InnoDB;
+CREATE TABLE units (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    code VARCHAR(30) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    description VARCHAR(255) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_units PRIMARY KEY (id),
+    CONSTRAINT uk_units_code UNIQUE (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE products (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  category_id BIGINT UNSIGNED NOT NULL,
-  unit_id BIGINT UNSIGNED NOT NULL,
-  sku VARCHAR(50) NOT NULL UNIQUE,
-  barcode VARCHAR(80) UNIQUE,
-  product_name VARCHAR(180) NOT NULL,
-  description TEXT,
-  image_url VARCHAR(500),
-  purchase_price DECIMAL(18,2) NOT NULL DEFAULT 0,
-  selling_price DECIMAL(18,2) NOT NULL DEFAULT 0,
-  min_stock DECIMAL(18,3) NOT NULL DEFAULT 0,
-  max_stock DECIMAL(18,3) NULL,
-  reorder_point DECIMAL(18,3) NOT NULL DEFAULT 0,
-  lead_time_days INT NOT NULL DEFAULT 7,
-  weight_kg DECIMAL(12,3),
-  status ENUM('ACTIVE','INACTIVE','DISCONTINUED') NOT NULL DEFAULT 'ACTIVE',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_products_category FOREIGN KEY(category_id) REFERENCES categories(id),
-  CONSTRAINT fk_products_unit FOREIGN KEY(unit_id) REFERENCES units(id),
-  CONSTRAINT chk_product_prices CHECK(purchase_price >= 0 AND selling_price >= 0),
-  CONSTRAINT chk_product_stock CHECK(min_stock >= 0 AND reorder_point >= 0),
-  INDEX idx_products_name(product_name),
-  INDEX idx_products_category(category_id),
-  INDEX idx_products_status(status)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    sku VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    description TEXT NULL,
+    image_url VARCHAR(500) NULL,
+    category_id BIGINT NOT NULL,
+    unit_id BIGINT NOT NULL,
+    purchase_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    selling_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    min_stock_level DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    track_expiry BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_products PRIMARY KEY (id),
+    CONSTRAINT uk_products_sku UNIQUE (sku),
+    CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_products_unit FOREIGN KEY (unit_id) REFERENCES units (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 3. WAREHOUSES / INVENTORY
+CREATE INDEX idx_products_category_id ON products (category_id);
+CREATE INDEX idx_products_status ON products (status);
+CREATE INDEX idx_products_name ON products (name);
+
+CREATE TABLE suppliers (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    contact_name VARCHAR(150) NULL,
+    phone VARCHAR(30) NULL,
+    email VARCHAR(150) NULL,
+    address VARCHAR(500) NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_suppliers PRIMARY KEY (id),
+    CONSTRAINT uk_suppliers_code UNIQUE (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_suppliers_status ON suppliers (status);
+
+CREATE TABLE customers (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    contact_name VARCHAR(150) NULL,
+    phone VARCHAR(30) NULL,
+    email VARCHAR(150) NULL,
+    address VARCHAR(500) NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_customers PRIMARY KEY (id),
+    CONSTRAINT uk_customers_code UNIQUE (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_customers_status ON customers (status);
+
+-- 3. Warehouse & Scope tables
 CREATE TABLE warehouses (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  warehouse_code VARCHAR(30) NOT NULL UNIQUE,
-  warehouse_name VARCHAR(150) NOT NULL,
-  address VARCHAR(500),
-  phone VARCHAR(30),
-  manager_user_id BIGINT UNSIGNED NULL,
-  status ENUM('ACTIVE','INACTIVE') NOT NULL DEFAULT 'ACTIVE',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_warehouses_manager FOREIGN KEY(manager_user_id) REFERENCES users(id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    address VARCHAR(500) NULL,
+    manager_user_id BIGINT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_warehouses PRIMARY KEY (id),
+    CONSTRAINT uk_warehouses_code UNIQUE (code),
+    CONSTRAINT fk_warehouses_manager FOREIGN KEY (manager_user_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_warehouses_status ON warehouses (status);
 
 CREATE TABLE warehouse_locations (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  location_code VARCHAR(40) NOT NULL,
-  location_name VARCHAR(120),
-  description VARCHAR(255),
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  UNIQUE KEY uq_warehouse_location(warehouse_id, location_code),
-  CONSTRAINT fk_locations_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    warehouse_id BIGINT NOT NULL,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    zone VARCHAR(50) NULL,
+    aisle VARCHAR(50) NULL,
+    rack VARCHAR(50) NULL,
+    bin VARCHAR(50) NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_warehouse_locations PRIMARY KEY (id),
+    CONSTRAINT uk_warehouse_locations_wh_code UNIQUE (warehouse_id, code),
+    CONSTRAINT fk_warehouse_locations_wh FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE inventory (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  location_id BIGINT UNSIGNED NULL,
-  quantity_on_hand DECIMAL(18,3) NOT NULL DEFAULT 0,
-  quantity_reserved DECIMAL(18,3) NOT NULL DEFAULT 0,
-  quantity_available DECIMAL(18,3) GENERATED ALWAYS AS (quantity_on_hand - quantity_reserved) STORED,
-  average_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
-  version BIGINT NOT NULL DEFAULT 0,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_inventory_warehouse_product_location(warehouse_id, product_id, location_id),
-  CONSTRAINT fk_inventory_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_inventory_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_inventory_location FOREIGN KEY(location_id) REFERENCES warehouse_locations(id),
-  CONSTRAINT chk_inventory_nonnegative CHECK(quantity_on_hand >= 0 AND quantity_reserved >= 0 AND quantity_reserved <= quantity_on_hand),
-  INDEX idx_inventory_product(product_id)
-) ENGINE=InnoDB;
+CREATE TABLE user_warehouses (
+    user_id BIGINT NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    CONSTRAINT pk_user_warehouses PRIMARY KEY (user_id, warehouse_id),
+    CONSTRAINT fk_user_warehouses_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT fk_user_warehouses_wh FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 4. APPROVALS
-CREATE TABLE approval_records (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  entity_type ENUM('PURCHASE_ORDER','SALES_ORDER','STOCK_ADJUSTMENT','STOCK_TRANSFER') NOT NULL,
-  entity_id BIGINT UNSIGNED NOT NULL,
-  approval_step INT NOT NULL DEFAULT 1,
-  decision ENUM('PENDING','APPROVED','REJECTED') NOT NULL DEFAULT 'PENDING',
-  requested_by BIGINT UNSIGNED NOT NULL,
-  decided_by BIGINT UNSIGNED NULL,
-  requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  decided_at DATETIME NULL,
-  comments VARCHAR(1000),
-  CONSTRAINT fk_approval_requester FOREIGN KEY(requested_by) REFERENCES users(id),
-  CONSTRAINT fk_approval_decider FOREIGN KEY(decided_by) REFERENCES users(id),
-  INDEX idx_approval_entity(entity_type, entity_id),
-  INDEX idx_approval_decision(decision)
-) ENGINE=InnoDB;
 
--- 5. PURCHASE / RECEIVING
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V5__phase_d_inventory.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V5: Phase D - Inventory Balances & Immutable Stock Movements
+-- ============================================================
+
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('INVENTORY_READ', 'INVENTORY', 'READ', 'View stock balances, availability, expiring items, and movements', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('INVENTORY_VALUATION_READ', 'INVENTORY', 'VALUATION_READ', 'View inventory financial valuation', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code IN ('ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER')
+  AND p.code IN ('INVENTORY_READ', 'INVENTORY_VALUATION_READ');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code = 'INVENTORY_READ'
+WHERE r.code IN ('WAREHOUSE_STAFF', 'INVENTORY_CLERK', 'PURCHASING_STAFF', 'SALES_STAFF');
+
+CREATE TABLE stock_balances (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    balance_key VARCHAR(120) NOT NULL,
+    product_id BIGINT NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    location_id BIGINT NULL,
+    lot_number VARCHAR(64) NOT NULL DEFAULT '',
+    expiry_date DATE NULL,
+    quantity_on_hand DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    quantity_reserved DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    quantity_in_transit DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    average_unit_cost DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    last_movement_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_stock_balances PRIMARY KEY (id),
+    CONSTRAINT uk_stock_balances_key UNIQUE (balance_key),
+    CONSTRAINT fk_stock_balances_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_stock_balances_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_stock_balances_location FOREIGN KEY (location_id) REFERENCES warehouse_locations (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_stock_balances_product ON stock_balances (product_id);
+CREATE INDEX idx_stock_balances_warehouse ON stock_balances (warehouse_id);
+CREATE INDEX idx_stock_balances_expiry ON stock_balances (expiry_date);
+
+CREATE TABLE stock_movements (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    movement_code VARCHAR(64) NOT NULL,
+    product_id BIGINT NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    location_id BIGINT NULL,
+    movement_type VARCHAR(30) NOT NULL,
+    reference_type VARCHAR(40) NOT NULL,
+    reference_id BIGINT NOT NULL,
+    reference_line_id BIGINT NULL,
+    reference_code VARCHAR(64) NOT NULL,
+    lot_number VARCHAR(64) NULL,
+    expiry_date DATE NULL,
+    quantity_delta DECIMAL(15, 3) NOT NULL,
+    unit_cost DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    balance_before DECIMAL(15, 3) NOT NULL,
+    balance_after DECIMAL(15, 3) NOT NULL,
+    reason VARCHAR(500) NULL,
+    performed_by VARCHAR(100) NOT NULL,
+    movement_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_stock_movements PRIMARY KEY (id),
+    CONSTRAINT uk_stock_movements_code UNIQUE (movement_code),
+    CONSTRAINT uk_stock_movements_idempotency UNIQUE (reference_type, reference_id, reference_line_id, movement_type),
+    CONSTRAINT fk_stock_movements_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_stock_movements_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_stock_movements_location FOREIGN KEY (location_id) REFERENCES warehouse_locations (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_stock_movements_prod_wh ON stock_movements (product_id, warehouse_id);
+CREATE INDEX idx_stock_movements_ref ON stock_movements (reference_type, reference_id);
+CREATE INDEX idx_stock_movements_at ON stock_movements (movement_at);
+
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V6__phase_e_purchase_and_receipt.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V6: Phase E - Purchase Orders & Goods Receipts
+-- ============================================================
+
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('PURCHASE_READ', 'PURCHASE', 'READ', 'View purchase orders and approval history', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PURCHASE_CREATE', 'PURCHASE', 'CREATE', 'Create and edit draft purchase orders', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PURCHASE_SUBMIT', 'PURCHASE', 'SUBMIT', 'Submit purchase orders for approval', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PURCHASE_APPROVE', 'PURCHASE', 'APPROVE', 'Approve or reject pending purchase orders', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('PURCHASE_CANCEL', 'PURCHASE', 'CANCEL', 'Cancel purchase orders', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('RECEIPT_READ', 'RECEIPT', 'READ', 'View goods receipts', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('RECEIPT_CREATE', 'RECEIPT', 'CREATE', 'Create draft goods receipts from approved purchase orders', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('RECEIPT_SUBMIT', 'RECEIPT', 'SUBMIT', 'Submit goods receipts for manager confirmation', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('RECEIPT_CONFIRM', 'RECEIPT', 'CONFIRM', 'Confirm goods receipts and update inventory', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('RECEIPT_CANCEL', 'RECEIPT', 'CANCEL', 'Cancel draft or pending goods receipts', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code = 'ADMIN'
+  AND p.resource IN ('PURCHASE', 'RECEIPT');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('PURCHASE_READ', 'PURCHASE_APPROVE', 'PURCHASE_CANCEL', 'RECEIPT_READ')
+WHERE r.code = 'MANAGER';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('PURCHASE_READ', 'PURCHASE_CREATE', 'PURCHASE_SUBMIT', 'PURCHASE_CANCEL', 'RECEIPT_READ')
+WHERE r.code = 'PURCHASING_STAFF';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('PURCHASE_READ', 'RECEIPT_READ', 'RECEIPT_CREATE', 'RECEIPT_SUBMIT', 'RECEIPT_CONFIRM', 'RECEIPT_CANCEL')
+WHERE r.code = 'WAREHOUSE_MANAGER';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('PURCHASE_READ', 'RECEIPT_READ', 'RECEIPT_CREATE', 'RECEIPT_SUBMIT')
+WHERE r.code = 'WAREHOUSE_STAFF';
+
 CREATE TABLE purchase_orders (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  po_number VARCHAR(40) NOT NULL UNIQUE,
-  supplier_id BIGINT UNSIGNED NOT NULL,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  created_by BIGINT UNSIGNED NOT NULL,
-  approved_by BIGINT UNSIGNED NULL,
-  order_date DATE NOT NULL,
-  expected_delivery_date DATE NULL,
-  status ENUM('DRAFT','PENDING','APPROVED','REJECTED','PARTIALLY_RECEIVED','RECEIVED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
-  subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
-  discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  total_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  notes TEXT,
-  rejection_reason VARCHAR(1000),
-  approved_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_po_supplier FOREIGN KEY(supplier_id) REFERENCES suppliers(id),
-  CONSTRAINT fk_po_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_po_creator FOREIGN KEY(created_by) REFERENCES users(id),
-  CONSTRAINT fk_po_approver FOREIGN KEY(approved_by) REFERENCES users(id),
-  CONSTRAINT chk_po_amounts CHECK(subtotal >= 0 AND discount_amount >= 0 AND tax_amount >= 0 AND total_amount >= 0),
-  INDEX idx_po_status(status),
-  INDEX idx_po_date(order_date)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    po_number VARCHAR(50) NOT NULL,
+    supplier_id BIGINT NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    order_date DATE NOT NULL,
+    expected_date DATE NULL,
+    status VARCHAR(30) NOT NULL,
+    total_amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    notes VARCHAR(1000) NULL,
+    submitted_by VARCHAR(100) NULL,
+    submitted_at DATETIME(6) NULL,
+    approved_by VARCHAR(100) NULL,
+    approved_at DATETIME(6) NULL,
+    rejection_reason VARCHAR(500) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_purchase_orders PRIMARY KEY (id),
+    CONSTRAINT uk_purchase_orders_number UNIQUE (po_number),
+    CONSTRAINT fk_po_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_po_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_po_supplier ON purchase_orders (supplier_id);
+CREATE INDEX idx_po_warehouse ON purchase_orders (warehouse_id);
+CREATE INDEX idx_po_status ON purchase_orders (status);
 
 CREATE TABLE purchase_order_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  purchase_order_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  ordered_quantity DECIMAL(18,3) NOT NULL,
-  received_quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
-  unit_price DECIMAL(18,2) NOT NULL,
-  discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  line_total DECIMAL(18,2) NOT NULL,
-  notes VARCHAR(500),
-  CONSTRAINT fk_poi_po FOREIGN KEY(purchase_order_id) REFERENCES purchase_orders(id),
-  CONSTRAINT fk_poi_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT chk_poi_qty CHECK(ordered_quantity > 0 AND received_quantity >= 0 AND received_quantity <= ordered_quantity),
-  INDEX idx_poi_product(product_id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    purchase_order_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    ordered_quantity DECIMAL(15, 3) NOT NULL,
+    received_quantity DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    unit_price DECIMAL(15, 2) NOT NULL,
+    line_total DECIMAL(15, 2) NOT NULL,
+    CONSTRAINT pk_purchase_order_items PRIMARY KEY (id),
+    CONSTRAINT fk_poi_po FOREIGN KEY (purchase_order_id) REFERENCES purchase_orders (id) ON DELETE CASCADE,
+    CONSTRAINT fk_poi_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE purchase_order_history (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    purchase_order_id BIGINT NOT NULL,
+    from_status VARCHAR(30) NULL,
+    to_status VARCHAR(30) NOT NULL,
+    action VARCHAR(50) NOT NULL,
+    actor_username VARCHAR(100) NOT NULL,
+    comment VARCHAR(500) NULL,
+    acted_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_purchase_order_history PRIMARY KEY (id),
+    CONSTRAINT fk_poh_po FOREIGN KEY (purchase_order_id) REFERENCES purchase_orders (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE goods_receipts (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  receipt_number VARCHAR(40) NOT NULL UNIQUE,
-  purchase_order_id BIGINT UNSIGNED NOT NULL,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  received_by BIGINT UNSIGNED NOT NULL,
-  confirmed_by BIGINT UNSIGNED NULL,
-  receipt_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  status ENUM('DRAFT','PENDING_CONFIRMATION','CONFIRMED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
-  notes TEXT,
-  confirmed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_receipt_po FOREIGN KEY(purchase_order_id) REFERENCES purchase_orders(id),
-  CONSTRAINT fk_receipt_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_receipt_receiver FOREIGN KEY(received_by) REFERENCES users(id),
-  CONSTRAINT fk_receipt_confirmer FOREIGN KEY(confirmed_by) REFERENCES users(id),
-  INDEX idx_receipts_date(receipt_date),
-  INDEX idx_receipts_status(status)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    receipt_number VARCHAR(50) NOT NULL,
+    purchase_order_id BIGINT NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    notes VARCHAR(1000) NULL,
+    received_by VARCHAR(100) NULL,
+    submitted_by VARCHAR(100) NULL,
+    submitted_at DATETIME(6) NULL,
+    confirmed_by VARCHAR(100) NULL,
+    confirmed_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_goods_receipts PRIMARY KEY (id),
+    CONSTRAINT uk_goods_receipts_number UNIQUE (receipt_number),
+    CONSTRAINT fk_gr_po FOREIGN KEY (purchase_order_id) REFERENCES purchase_orders (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_gr_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_gr_po ON goods_receipts (purchase_order_id);
+CREATE INDEX idx_gr_warehouse ON goods_receipts (warehouse_id);
+CREATE INDEX idx_gr_status ON goods_receipts (status);
 
 CREATE TABLE goods_receipt_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  goods_receipt_id BIGINT UNSIGNED NOT NULL,
-  purchase_order_item_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  location_id BIGINT UNSIGNED NULL,
-  expected_quantity DECIMAL(18,3) NOT NULL,
-  received_quantity DECIMAL(18,3) NOT NULL,
-  damaged_quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
-  accepted_quantity DECIMAL(18,3) NOT NULL,
-  unit_cost DECIMAL(18,2) NOT NULL,
-  notes VARCHAR(500),
-  CONSTRAINT fk_gri_receipt FOREIGN KEY(goods_receipt_id) REFERENCES goods_receipts(id),
-  CONSTRAINT fk_gri_poi FOREIGN KEY(purchase_order_item_id) REFERENCES purchase_order_items(id),
-  CONSTRAINT fk_gri_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_gri_location FOREIGN KEY(location_id) REFERENCES warehouse_locations(id),
-  CONSTRAINT chk_gri_qty CHECK(received_quantity >= 0 AND damaged_quantity >= 0 AND accepted_quantity >= 0 AND accepted_quantity <= received_quantity),
-  INDEX idx_gri_product(product_id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    goods_receipt_id BIGINT NOT NULL,
+    po_item_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    location_id BIGINT NULL,
+    lot_number VARCHAR(64) NULL,
+    expiry_date DATE NULL,
+    expected_quantity DECIMAL(15, 3) NOT NULL,
+    received_quantity DECIMAL(15, 3) NOT NULL,
+    shortage_quantity DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    damaged_quantity DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    unit_cost DECIMAL(15, 2) NOT NULL,
+    condition_notes VARCHAR(500) NULL,
+    CONSTRAINT pk_goods_receipt_items PRIMARY KEY (id),
+    CONSTRAINT fk_gri_gr FOREIGN KEY (goods_receipt_id) REFERENCES goods_receipts (id) ON DELETE CASCADE,
+    CONSTRAINT fk_gri_poi FOREIGN KEY (po_item_id) REFERENCES purchase_order_items (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_gri_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_gri_location FOREIGN KEY (location_id) REFERENCES warehouse_locations (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 6. SALES / ISSUING
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V7__phase_f_sales_and_issue.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V7: Phase F - Sales Orders (with Stock Reservation) & Goods Issues
+-- ============================================================
+
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('SALES_READ', 'SALES', 'READ', 'View sales orders and delivery status', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SALES_CREATE', 'SALES', 'CREATE', 'Create and edit draft sales orders', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SALES_SUBMIT', 'SALES', 'SUBMIT', 'Submit sales orders for approval', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SALES_APPROVE', 'SALES', 'APPROVE', 'Approve or reject pending sales orders and reserve stock', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('SALES_CANCEL', 'SALES', 'CANCEL', 'Cancel sales orders and release reserved stock', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ISSUE_READ', 'ISSUE', 'READ', 'View goods issues', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ISSUE_CREATE', 'ISSUE', 'CREATE', 'Create draft goods issues from approved sales orders', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ISSUE_SUBMIT', 'ISSUE', 'SUBMIT', 'Submit goods issues for warehouse manager confirmation', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ISSUE_CONFIRM', 'ISSUE', 'CONFIRM', 'Confirm goods issues and deduct inventory', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ISSUE_CANCEL', 'ISSUE', 'CANCEL', 'Cancel draft or pending goods issues', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code = 'ADMIN'
+  AND p.resource IN ('SALES', 'ISSUE');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('SALES_READ', 'SALES_APPROVE', 'SALES_CANCEL', 'ISSUE_READ')
+WHERE r.code = 'MANAGER';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('SALES_READ', 'SALES_CREATE', 'SALES_SUBMIT', 'SALES_CANCEL', 'ISSUE_READ')
+WHERE r.code = 'SALES_STAFF';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('SALES_READ', 'ISSUE_READ', 'ISSUE_CREATE', 'ISSUE_SUBMIT', 'ISSUE_CONFIRM', 'ISSUE_CANCEL')
+WHERE r.code = 'WAREHOUSE_MANAGER';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('SALES_READ', 'ISSUE_READ', 'ISSUE_CREATE', 'ISSUE_SUBMIT')
+WHERE r.code = 'WAREHOUSE_STAFF';
+
 CREATE TABLE sales_orders (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  so_number VARCHAR(40) NOT NULL UNIQUE,
-  customer_id BIGINT UNSIGNED NOT NULL,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  created_by BIGINT UNSIGNED NOT NULL,
-  approved_by BIGINT UNSIGNED NULL,
-  order_date DATE NOT NULL,
-  required_delivery_date DATE NULL,
-  status ENUM('DRAFT','PENDING','APPROVED','REJECTED','PROCESSING','SHIPPED','COMPLETED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
-  subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
-  discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  total_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  shipping_address VARCHAR(500),
-  notes TEXT,
-  rejection_reason VARCHAR(1000),
-  approved_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_so_customer FOREIGN KEY(customer_id) REFERENCES customers(id),
-  CONSTRAINT fk_so_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_so_creator FOREIGN KEY(created_by) REFERENCES users(id),
-  CONSTRAINT fk_so_approver FOREIGN KEY(approved_by) REFERENCES users(id),
-  CONSTRAINT chk_so_amounts CHECK(subtotal >= 0 AND discount_amount >= 0 AND tax_amount >= 0 AND total_amount >= 0),
-  INDEX idx_so_status(status),
-  INDEX idx_so_date(order_date)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    so_number VARCHAR(50) NOT NULL,
+    customer_id BIGINT NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    order_date DATE NOT NULL,
+    requested_delivery_date DATE NULL,
+    status VARCHAR(30) NOT NULL,
+    total_amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    notes VARCHAR(1000) NULL,
+    submitted_by VARCHAR(100) NULL,
+    submitted_at DATETIME(6) NULL,
+    approved_by VARCHAR(100) NULL,
+    approved_at DATETIME(6) NULL,
+    rejection_reason VARCHAR(500) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_sales_orders PRIMARY KEY (id),
+    CONSTRAINT uk_sales_orders_number UNIQUE (so_number),
+    CONSTRAINT fk_so_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_so_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_so_customer ON sales_orders (customer_id);
+CREATE INDEX idx_so_warehouse ON sales_orders (warehouse_id);
+CREATE INDEX idx_so_status ON sales_orders (status);
 
 CREATE TABLE sales_order_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  sales_order_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  ordered_quantity DECIMAL(18,3) NOT NULL,
-  issued_quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
-  unit_price DECIMAL(18,2) NOT NULL,
-  discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  line_total DECIMAL(18,2) NOT NULL,
-  notes VARCHAR(500),
-  CONSTRAINT fk_soi_so FOREIGN KEY(sales_order_id) REFERENCES sales_orders(id),
-  CONSTRAINT fk_soi_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT chk_soi_qty CHECK(ordered_quantity > 0 AND issued_quantity >= 0 AND issued_quantity <= ordered_quantity),
-  INDEX idx_soi_product(product_id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    sales_order_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    ordered_quantity DECIMAL(15, 3) NOT NULL,
+    issued_quantity DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    unit_price DECIMAL(15, 2) NOT NULL,
+    line_total DECIMAL(15, 2) NOT NULL,
+    CONSTRAINT pk_sales_order_items PRIMARY KEY (id),
+    CONSTRAINT fk_soi_so FOREIGN KEY (sales_order_id) REFERENCES sales_orders (id) ON DELETE CASCADE,
+    CONSTRAINT fk_soi_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE goods_issues (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  issue_number VARCHAR(40) NOT NULL UNIQUE,
-  sales_order_id BIGINT UNSIGNED NOT NULL,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  prepared_by BIGINT UNSIGNED NOT NULL,
-  confirmed_by BIGINT UNSIGNED NULL,
-  issue_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  status ENUM('DRAFT','PENDING_CONFIRMATION','CONFIRMED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
-  carrier VARCHAR(120),
-  tracking_number VARCHAR(120),
-  notes TEXT,
-  confirmed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_issue_so FOREIGN KEY(sales_order_id) REFERENCES sales_orders(id),
-  CONSTRAINT fk_issue_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_issue_preparer FOREIGN KEY(prepared_by) REFERENCES users(id),
-  CONSTRAINT fk_issue_confirmer FOREIGN KEY(confirmed_by) REFERENCES users(id),
-  INDEX idx_issues_date(issue_date),
-  INDEX idx_issues_status(status)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    issue_number VARCHAR(50) NOT NULL,
+    sales_order_id BIGINT NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    delivery_status VARCHAR(30) NOT NULL DEFAULT 'PREPARING',
+    notes VARCHAR(1000) NULL,
+    prepared_by VARCHAR(100) NULL,
+    submitted_by VARCHAR(100) NULL,
+    submitted_at DATETIME(6) NULL,
+    confirmed_by VARCHAR(100) NULL,
+    confirmed_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_goods_issues PRIMARY KEY (id),
+    CONSTRAINT uk_goods_issues_number UNIQUE (issue_number),
+    CONSTRAINT fk_gi_so FOREIGN KEY (sales_order_id) REFERENCES sales_orders (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_gi_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_gi_so ON goods_issues (sales_order_id);
+CREATE INDEX idx_gi_warehouse ON goods_issues (warehouse_id);
+CREATE INDEX idx_gi_status ON goods_issues (status);
 
 CREATE TABLE goods_issue_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  goods_issue_id BIGINT UNSIGNED NOT NULL,
-  sales_order_item_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  location_id BIGINT UNSIGNED NULL,
-  issued_quantity DECIMAL(18,3) NOT NULL,
-  unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
-  notes VARCHAR(500),
-  CONSTRAINT fk_gii_issue FOREIGN KEY(goods_issue_id) REFERENCES goods_issues(id),
-  CONSTRAINT fk_gii_soi FOREIGN KEY(sales_order_item_id) REFERENCES sales_order_items(id),
-  CONSTRAINT fk_gii_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_gii_location FOREIGN KEY(location_id) REFERENCES warehouse_locations(id),
-  CONSTRAINT chk_gii_qty CHECK(issued_quantity > 0),
-  INDEX idx_gii_product(product_id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    goods_issue_id BIGINT NOT NULL,
+    so_item_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    location_id BIGINT NULL,
+    lot_number VARCHAR(64) NULL,
+    requested_quantity DECIMAL(15, 3) NOT NULL,
+    issued_quantity DECIMAL(15, 3) NOT NULL,
+    unit_price DECIMAL(15, 2) NOT NULL,
+    CONSTRAINT pk_goods_issue_items PRIMARY KEY (id),
+    CONSTRAINT fk_gii_gi FOREIGN KEY (goods_issue_id) REFERENCES goods_issues (id) ON DELETE CASCADE,
+    CONSTRAINT fk_gii_soi FOREIGN KEY (so_item_id) REFERENCES sales_order_items (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_gii_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_gii_location FOREIGN KEY (location_id) REFERENCES warehouse_locations (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 7. STOCKTAKE / ADJUSTMENT / TRANSFER
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V8__phase_g_stocktake_adjustment_transfer.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V8: Phase G - Stocktake, Stock Adjustment & Stock Transfer
+-- ============================================================
+
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('STOCKTAKE_READ', 'STOCKTAKE', 'READ', 'View stocktake sessions and variance details', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('STOCKTAKE_MANAGE', 'STOCKTAKE', 'MANAGE', 'Create stocktake sessions and record physical counts', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('STOCKTAKE_COMPLETE', 'STOCKTAKE', 'COMPLETE', 'Complete or cancel stocktake sessions and generate adjustment requests', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ADJUSTMENT_READ', 'ADJUSTMENT', 'READ', 'View stock adjustment requests and history', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ADJUSTMENT_CREATE', 'ADJUSTMENT', 'CREATE', 'Create and submit stock adjustment requests', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ADJUSTMENT_APPROVE', 'ADJUSTMENT', 'APPROVE', 'Approve or reject stock adjustment requests', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('ADJUSTMENT_CONFIRM', 'ADJUSTMENT', 'CONFIRM', 'Confirm approved stock adjustments and post inventory movements', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('TRANSFER_READ', 'TRANSFER', 'READ', 'View inter-warehouse stock transfers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('TRANSFER_CREATE', 'TRANSFER', 'CREATE', 'Create draft stock transfers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('TRANSFER_SUBMIT', 'TRANSFER', 'SUBMIT', 'Submit stock transfers for approval', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('TRANSFER_APPROVE', 'TRANSFER', 'APPROVE', 'Approve or reject stock transfers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('TRANSFER_DISPATCH', 'TRANSFER', 'DISPATCH', 'Dispatch approved stock transfers from source warehouse', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('TRANSFER_RECEIVE', 'TRANSFER', 'RECEIVE', 'Receive in-transit stock transfers at destination warehouse', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('TRANSFER_CANCEL', 'TRANSFER', 'CANCEL', 'Cancel un-dispatched stock transfers', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code = 'ADMIN'
+  AND p.resource IN ('STOCKTAKE', 'ADJUSTMENT', 'TRANSFER');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'STOCKTAKE_READ', 'ADJUSTMENT_READ', 'ADJUSTMENT_APPROVE',
+    'TRANSFER_READ', 'TRANSFER_APPROVE', 'TRANSFER_CANCEL'
+)
+WHERE r.code = 'MANAGER';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'STOCKTAKE_READ', 'STOCKTAKE_MANAGE', 'STOCKTAKE_COMPLETE',
+    'ADJUSTMENT_READ', 'ADJUSTMENT_CREATE', 'ADJUSTMENT_CONFIRM',
+    'TRANSFER_READ', 'TRANSFER_CREATE', 'TRANSFER_SUBMIT', 'TRANSFER_DISPATCH', 'TRANSFER_RECEIVE', 'TRANSFER_CANCEL'
+)
+WHERE r.code = 'WAREHOUSE_MANAGER';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'STOCKTAKE_READ', 'STOCKTAKE_MANAGE', 'STOCKTAKE_COMPLETE',
+    'ADJUSTMENT_READ', 'ADJUSTMENT_CREATE', 'TRANSFER_READ'
+)
+WHERE r.code = 'INVENTORY_CLERK';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'STOCKTAKE_READ', 'STOCKTAKE_MANAGE', 'ADJUSTMENT_READ',
+    'TRANSFER_READ', 'TRANSFER_DISPATCH', 'TRANSFER_RECEIVE'
+)
+WHERE r.code = 'WAREHOUSE_STAFF';
+
 CREATE TABLE stocktakes (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  stocktake_number VARCHAR(40) NOT NULL UNIQUE,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  created_by BIGINT UNSIGNED NOT NULL,
-  approved_by BIGINT UNSIGNED NULL,
-  stocktake_date DATE NOT NULL,
-  status ENUM('DRAFT','IN_PROGRESS','PENDING_APPROVAL','APPROVED','REJECTED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
-  notes TEXT,
-  completed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_stocktake_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_stocktake_creator FOREIGN KEY(created_by) REFERENCES users(id),
-  CONSTRAINT fk_stocktake_approver FOREIGN KEY(approved_by) REFERENCES users(id),
-  INDEX idx_stocktakes_status(status)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    stocktake_number VARCHAR(50) NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    notes VARCHAR(1000) NULL,
+    started_at DATETIME(6) NULL,
+    completed_at DATETIME(6) NULL,
+    completed_by VARCHAR(100) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_stocktakes PRIMARY KEY (id),
+    CONSTRAINT uk_stocktakes_number UNIQUE (stocktake_number),
+    CONSTRAINT fk_stocktakes_wh FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE stocktake_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  stocktake_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  system_quantity DECIMAL(18,3) NOT NULL,
-  counted_quantity DECIMAL(18,3) NULL,
-  variance_quantity DECIMAL(18,3) GENERATED ALWAYS AS (IFNULL(counted_quantity,0) - system_quantity) STORED,
-  counted_by BIGINT UNSIGNED NULL,
-  counted_at DATETIME NULL,
-  notes VARCHAR(500),
-  UNIQUE KEY uq_stocktake_product(stocktake_id, product_id),
-  CONSTRAINT fk_sti_stocktake FOREIGN KEY(stocktake_id) REFERENCES stocktakes(id),
-  CONSTRAINT fk_sti_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_sti_counter FOREIGN KEY(counted_by) REFERENCES users(id)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    stocktake_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    location_id BIGINT NULL,
+    system_quantity DECIMAL(15, 3) NOT NULL,
+    counted_quantity DECIMAL(15, 3) NULL,
+    variance_quantity DECIMAL(15, 3) NULL,
+    variance_reason VARCHAR(500) NULL,
+    counted_by VARCHAR(100) NULL,
+    CONSTRAINT pk_stocktake_items PRIMARY KEY (id),
+    CONSTRAINT fk_sti_st FOREIGN KEY (stocktake_id) REFERENCES stocktakes (id) ON DELETE CASCADE,
+    CONSTRAINT fk_sti_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_sti_location FOREIGN KEY (location_id) REFERENCES warehouse_locations (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE stock_adjustments (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  adjustment_number VARCHAR(40) NOT NULL UNIQUE,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  requested_by BIGINT UNSIGNED NOT NULL,
-  approved_by BIGINT UNSIGNED NULL,
-  adjustment_type ENUM('INCREASE','DECREASE','CORRECTION') NOT NULL,
-  reason VARCHAR(500) NOT NULL,
-  status ENUM('DRAFT','PENDING','APPROVED','REJECTED','APPLIED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
-  requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  approved_at DATETIME NULL,
-  applied_at DATETIME NULL,
-  CONSTRAINT fk_adjust_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_adjust_requester FOREIGN KEY(requested_by) REFERENCES users(id),
-  CONSTRAINT fk_adjust_approver FOREIGN KEY(approved_by) REFERENCES users(id),
-  INDEX idx_adjust_status(status)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    adjustment_number VARCHAR(50) NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    stocktake_id BIGINT NULL,
+    status VARCHAR(30) NOT NULL,
+    reason VARCHAR(500) NOT NULL,
+    evidence_note VARCHAR(1000) NULL,
+    submitted_by VARCHAR(100) NULL,
+    submitted_at DATETIME(6) NULL,
+    approved_by VARCHAR(100) NULL,
+    approved_at DATETIME(6) NULL,
+    rejection_reason VARCHAR(500) NULL,
+    confirmed_by VARCHAR(100) NULL,
+    confirmed_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_stock_adjustments PRIMARY KEY (id),
+    CONSTRAINT uk_stock_adjustments_number UNIQUE (adjustment_number),
+    CONSTRAINT fk_adj_wh FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_adj_st FOREIGN KEY (stocktake_id) REFERENCES stocktakes (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE stock_adjustment_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  adjustment_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  quantity_delta DECIMAL(18,3) NOT NULL,
-  unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
-  notes VARCHAR(500),
-  CONSTRAINT fk_sai_adjustment FOREIGN KEY(adjustment_id) REFERENCES stock_adjustments(id),
-  CONSTRAINT fk_sai_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT chk_sai_delta CHECK(quantity_delta <> 0)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    adjustment_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    location_id BIGINT NULL,
+    lot_number VARCHAR(64) NULL,
+    quantity_delta DECIMAL(15, 3) NOT NULL,
+    unit_cost DECIMAL(15, 2) NULL,
+    reason VARCHAR(500) NULL,
+    CONSTRAINT pk_stock_adjustment_items PRIMARY KEY (id),
+    CONSTRAINT fk_adji_adj FOREIGN KEY (adjustment_id) REFERENCES stock_adjustments (id) ON DELETE CASCADE,
+    CONSTRAINT fk_adji_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_adji_location FOREIGN KEY (location_id) REFERENCES warehouse_locations (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE stock_transfers (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  transfer_number VARCHAR(40) NOT NULL UNIQUE,
-  source_warehouse_id BIGINT UNSIGNED NOT NULL,
-  destination_warehouse_id BIGINT UNSIGNED NOT NULL,
-  requested_by BIGINT UNSIGNED NOT NULL,
-  approved_by BIGINT UNSIGNED NULL,
-  status ENUM('DRAFT','PENDING','APPROVED','IN_TRANSIT','COMPLETED','REJECTED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
-  requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  shipped_at DATETIME NULL,
-  received_at DATETIME NULL,
-  notes TEXT,
-  CONSTRAINT fk_transfer_source FOREIGN KEY(source_warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_transfer_destination FOREIGN KEY(destination_warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_transfer_requester FOREIGN KEY(requested_by) REFERENCES users(id),
-  CONSTRAINT fk_transfer_approver FOREIGN KEY(approved_by) REFERENCES users(id),
-  CONSTRAINT chk_transfer_different_warehouses CHECK(source_warehouse_id <> destination_warehouse_id),
-  INDEX idx_transfer_status(status)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    transfer_number VARCHAR(50) NOT NULL,
+    source_warehouse_id BIGINT NOT NULL,
+    dest_warehouse_id BIGINT NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    notes VARCHAR(1000) NULL,
+    submitted_by VARCHAR(100) NULL,
+    submitted_at DATETIME(6) NULL,
+    approved_by VARCHAR(100) NULL,
+    approved_at DATETIME(6) NULL,
+    rejection_reason VARCHAR(500) NULL,
+    dispatched_by VARCHAR(100) NULL,
+    dispatched_at DATETIME(6) NULL,
+    received_by VARCHAR(100) NULL,
+    received_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_stock_transfers PRIMARY KEY (id),
+    CONSTRAINT uk_stock_transfers_number UNIQUE (transfer_number),
+    CONSTRAINT fk_tr_src_wh FOREIGN KEY (source_warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_tr_dst_wh FOREIGN KEY (dest_warehouse_id) REFERENCES warehouses (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE stock_transfer_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  transfer_id BIGINT UNSIGNED NOT NULL,
-  product_id BIGINT UNSIGNED NOT NULL,
-  quantity DECIMAL(18,3) NOT NULL,
-  received_quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
-  unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
-  CONSTRAINT fk_sti_transfer FOREIGN KEY(transfer_id) REFERENCES stock_transfers(id),
-  CONSTRAINT fk_sti_product_transfer FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT chk_transfer_item_qty CHECK(quantity > 0 AND received_quantity >= 0 AND received_quantity <= quantity)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    transfer_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    source_location_id BIGINT NULL,
+    dest_location_id BIGINT NULL,
+    lot_number VARCHAR(64) NULL,
+    requested_quantity DECIMAL(15, 3) NOT NULL,
+    shipped_quantity DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    received_quantity DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    damaged_quantity DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    CONSTRAINT pk_stock_transfer_items PRIMARY KEY (id),
+    CONSTRAINT fk_tri_tr FOREIGN KEY (transfer_id) REFERENCES stock_transfers (id) ON DELETE CASCADE,
+    CONSTRAINT fk_tri_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 8. IMMUTABLE STOCK LEDGER
-CREATE TABLE stock_movements (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  movement_code VARCHAR(50) NOT NULL UNIQUE,
-  product_id BIGINT UNSIGNED NOT NULL,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  location_id BIGINT UNSIGNED NULL,
-  movement_type ENUM('RECEIPT','ISSUE','ADJUSTMENT_IN','ADJUSTMENT_OUT','TRANSFER_IN','TRANSFER_OUT','RETURN_IN','RETURN_OUT') NOT NULL,
-  quantity_delta DECIMAL(18,3) NOT NULL,
-  unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
-  reference_type VARCHAR(40) NOT NULL,
-  reference_id BIGINT UNSIGNED NOT NULL,
-  performed_by BIGINT UNSIGNED NOT NULL,
-  occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  notes VARCHAR(500),
-  CONSTRAINT fk_movement_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_movement_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_movement_location FOREIGN KEY(location_id) REFERENCES warehouse_locations(id),
-  CONSTRAINT fk_movement_user FOREIGN KEY(performed_by) REFERENCES users(id),
-  INDEX idx_movement_product_date(product_id, occurred_at),
-  INDEX idx_movement_warehouse_date(warehouse_id, occurred_at),
-  INDEX idx_movement_reference(reference_type, reference_id)
-) ENGINE=InnoDB;
 
--- 9. AUDIT / NOTIFICATIONS
-CREATE TABLE audit_logs (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NULL,
-  action VARCHAR(80) NOT NULL,
-  entity_type VARCHAR(80) NOT NULL,
-  entity_id BIGINT UNSIGNED NULL,
-  old_values JSON NULL,
-  new_values JSON NULL,
-  ip_address VARCHAR(45),
-  user_agent VARCHAR(500),
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_audit_user FOREIGN KEY(user_id) REFERENCES users(id),
-  INDEX idx_audit_user_date(user_id, created_at),
-  INDEX idx_audit_entity(entity_type, entity_id),
-  INDEX idx_audit_action(action)
-) ENGINE=InnoDB;
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V9__phase_hi_reporting_notification_audit.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V9: Phase H & I - Reporting, Notification & Audit Log API Permissions
+-- ============================================================
+
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('REPORT_READ', 'REPORT', 'READ', 'View dashboard analytics and operational reports', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('REPORT_EXPORT', 'REPORT', 'EXPORT', 'Export reports to CSV/Excel', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('NOTIFICATION_READ', 'NOTIFICATION', 'READ', 'View own notifications and unread count', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('NOTIFICATION_MANAGE', 'NOTIFICATION', 'MANAGE', 'Mark notifications read or hidden', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('AUDIT_READ', 'AUDIT', 'READ', 'View all system audit logs', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('AUDIT_READ_SCOPED', 'AUDIT', 'READ_SCOPED', 'View operational audit logs within management scope', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code = 'ADMIN'
+  AND p.resource IN ('REPORT', 'NOTIFICATION', 'AUDIT');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('REPORT_READ', 'REPORT_EXPORT', 'NOTIFICATION_READ', 'NOTIFICATION_MANAGE', 'AUDIT_READ_SCOPED')
+WHERE r.code = 'MANAGER';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('REPORT_READ', 'NOTIFICATION_READ', 'NOTIFICATION_MANAGE')
+WHERE r.code IN ('WAREHOUSE_MANAGER', 'INVENTORY_CLERK');
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('NOTIFICATION_READ', 'NOTIFICATION_MANAGE')
+WHERE r.code IN ('WAREHOUSE_STAFF', 'PURCHASING_STAFF', 'SALES_STAFF');
 
 CREATE TABLE notifications (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  title VARCHAR(180) NOT NULL,
-  message VARCHAR(1000) NOT NULL,
-  notification_type ENUM('INFO','SUCCESS','WARNING','ERROR','APPROVAL','LOW_STOCK') NOT NULL DEFAULT 'INFO',
-  reference_type VARCHAR(50),
-  reference_id BIGINT UNSIGNED,
-  is_read BOOLEAN NOT NULL DEFAULT FALSE,
-  read_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_notifications_user FOREIGN KEY(user_id) REFERENCES users(id),
-  INDEX idx_notifications_user_read(user_id, is_read, created_at)
-) ENGINE=InnoDB;
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    recipient_user_id BIGINT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    message VARCHAR(1000) NOT NULL,
+    module VARCHAR(50) NOT NULL,
+    reference_type VARCHAR(50) NULL,
+    reference_id BIGINT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at DATETIME(6) NULL,
+    hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_notifications PRIMARY KEY (id),
+    CONSTRAINT fk_notifications_user FOREIGN KEY (recipient_user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 10. AI DATA / TRACEABILITY
-CREATE TABLE ai_forecasts (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  product_id BIGINT UNSIGNED NOT NULL,
-  warehouse_id BIGINT UNSIGNED NULL,
-  forecast_date DATE NOT NULL,
-  horizon_days INT NOT NULL,
-  predicted_quantity DECIMAL(18,3) NOT NULL,
-  lower_bound DECIMAL(18,3) NULL,
-  upper_bound DECIMAL(18,3) NULL,
-  model_name VARCHAR(120) NOT NULL,
-  model_version VARCHAR(60),
-  evaluation_metric JSON NULL,
-  generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_forecast_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_forecast_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  INDEX idx_forecast_product_date(product_id, forecast_date)
-) ENGINE=InnoDB;
+CREATE INDEX idx_notifications_recipient ON notifications (recipient_user_id, hidden, is_read, created_at);
 
-CREATE TABLE ai_reorder_recommendations (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  product_id BIGINT UNSIGNED NOT NULL,
-  warehouse_id BIGINT UNSIGNED NOT NULL,
-  current_available DECIMAL(18,3) NOT NULL,
-  forecast_demand DECIMAL(18,3) NOT NULL,
-  lead_time_days INT NOT NULL,
-  safety_stock DECIMAL(18,3) NOT NULL,
-  suggested_quantity DECIMAL(18,3) NOT NULL,
-  rationale VARCHAR(1000),
-  status ENUM('NEW','VIEWED','ACCEPTED','DISMISSED','ORDER_CREATED') NOT NULL DEFAULT 'NEW',
-  generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  reviewed_by BIGINT UNSIGNED NULL,
-  reviewed_at DATETIME NULL,
-  CONSTRAINT fk_reorder_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_reorder_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_reorder_reviewer FOREIGN KEY(reviewed_by) REFERENCES users(id),
-  INDEX idx_reorder_status(status, generated_at)
-) ENGINE=InnoDB;
 
-CREATE TABLE ai_anomalies (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  product_id BIGINT UNSIGNED NULL,
-  warehouse_id BIGINT UNSIGNED NULL,
-  anomaly_type VARCHAR(80) NOT NULL,
-  severity ENUM('LOW','MEDIUM','HIGH','CRITICAL') NOT NULL,
-  detected_value JSON NULL,
-  explanation VARCHAR(1200) NOT NULL,
-  status ENUM('OPEN','ACKNOWLEDGED','RESOLVED','FALSE_POSITIVE') NOT NULL DEFAULT 'OPEN',
-  detected_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  reviewed_by BIGINT UNSIGNED NULL,
-  reviewed_at DATETIME NULL,
-  CONSTRAINT fk_anomaly_product FOREIGN KEY(product_id) REFERENCES products(id),
-  CONSTRAINT fk_anomaly_warehouse FOREIGN KEY(warehouse_id) REFERENCES warehouses(id),
-  CONSTRAINT fk_anomaly_reviewer FOREIGN KEY(reviewed_by) REFERENCES users(id),
-  INDEX idx_anomaly_status_severity(status, severity)
-) ENGINE=InnoDB;
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V10__phase_j_ai_integration.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V10: Phase J - AI Integration Permissions & Recommendation Storage
+-- ============================================================
 
-CREATE TABLE ai_assistant_conversations (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  title VARCHAR(180),
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_ai_conversation_user FOREIGN KEY(user_id) REFERENCES users(id),
-  INDEX idx_ai_conversation_user(user_id, updated_at)
-) ENGINE=InnoDB;
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('AI_FORECAST_READ', 'AI', 'FORECAST_READ', 'Run and view AI demand forecasting (7/14/30 days)', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('AI_REORDER_READ', 'AI', 'REORDER_READ', 'View AI smart reorder recommendations', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('AI_ANOMALY_READ', 'AI', 'ANOMALY_READ', 'Run and view AI inventory anomaly detection', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0),
+    ('AI_ASSISTANT_ASK', 'AI', 'ASSISTANT_ASK', 'Query AI Assistant within user RBAC permissions', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
 
-CREATE TABLE ai_assistant_messages (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  conversation_id BIGINT UNSIGNED NOT NULL,
-  sender ENUM('USER','ASSISTANT','SYSTEM') NOT NULL,
-  message_text TEXT NOT NULL,
-  metadata JSON NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_ai_message_conversation FOREIGN KEY(conversation_id) REFERENCES ai_assistant_conversations(id),
-  INDEX idx_ai_messages_conversation(conversation_id, created_at)
-) ENGINE=InnoDB;
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code IN ('ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER')
+  AND p.resource = 'AI';
 
--- Helpful read-only view. Quantity is derived from inventory rows.
-CREATE OR REPLACE VIEW v_inventory_summary AS
-SELECT
-  w.id AS warehouse_id,
-  w.warehouse_code,
-  w.warehouse_name,
-  p.id AS product_id,
-  p.sku,
-  p.product_name,
-  u.unit_code,
-  SUM(i.quantity_on_hand) AS quantity_on_hand,
-  SUM(i.quantity_reserved) AS quantity_reserved,
-  SUM(i.quantity_available) AS quantity_available,
-  SUM(i.quantity_on_hand * i.average_cost) AS inventory_value,
-  p.min_stock,
-  p.reorder_point
-FROM inventory i
-JOIN warehouses w ON w.id = i.warehouse_id
-JOIN products p ON p.id = i.product_id
-JOIN units u ON u.id = p.unit_id
-GROUP BY w.id, w.warehouse_code, w.warehouse_name, p.id, p.sku,
-         p.product_name, u.unit_code, p.min_stock, p.reorder_point;
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('AI_FORECAST_READ', 'AI_REORDER_READ', 'AI_ASSISTANT_ASK')
+WHERE r.code = 'PURCHASING_STAFF';
 
--- Notes:
--- 1) inventory is the current balance; stock_movements is the immutable ledger.
--- 2) Update inventory and insert stock_movements in the SAME DB transaction.
--- 3) Use SELECT ... FOR UPDATE or optimistic versioning when changing balances.
--- 4) Approval_records.entity_id is polymorphic and is intentionally not an FK.
---    Validate the referenced entity in the application service.
--- 5) For production, add database migrations (Flyway/Liquibase) rather than
---    relying on destructive DROP statements in this bootstrap script.
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('AI_FORECAST_READ', 'AI_ASSISTANT_ASK')
+WHERE r.code = 'SALES_STAFF';
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('AI_ANOMALY_READ', 'AI_ASSISTANT_ASK')
+WHERE r.code = 'INVENTORY_CLERK';
+
+CREATE TABLE ai_recommendations (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    recommendation_type VARCHAR(30) NOT NULL,
+    product_id BIGINT NULL,
+    warehouse_id BIGINT NULL,
+    horizon_days INT NULL,
+    predicted_demand DECIMAL(15, 3) NULL,
+    recommended_qty DECIMAL(15, 3) NULL,
+    confidence_score DECIMAL(5, 2) NULL,
+    payload_json TEXT NOT NULL,
+    requested_by VARCHAR(100) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_ai_recommendations PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_ai_rec_type_created ON ai_recommendations (recommendation_type, created_at);
+
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V11__phase_k_ai_module_complete.sql
+-- ----------------------------------------------------------------------------
+-- ============================================================
+-- V11: Phase K - Complete AI Conversations, Messages & Alerts
+-- ============================================================
+
+INSERT INTO permissions (code, resource, action, description, created_at, created_by, updated_at, updated_by, version)
+VALUES
+    ('AI_ALERT_MANAGE', 'AI', 'ALERT_MANAGE', 'Acknowledge, resolve, or dismiss AI inventory alerts', UTC_TIMESTAMP(6), 'system', UTC_TIMESTAMP(6), 'system', 0);
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code = 'AI_ALERT_MANAGE'
+WHERE r.code IN ('ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER');
+
+CREATE TABLE ai_conversations (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    warehouse_id BIGINT NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_ai_conversations PRIMARY KEY (id),
+    CONSTRAINT fk_ai_conv_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_ai_conv_user_updated ON ai_conversations (user_id, updated_at);
+
+CREATE TABLE ai_messages (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    conversation_id BIGINT NOT NULL,
+    role VARCHAR(20) NOT NULL,
+    content TEXT NOT NULL,
+    intent VARCHAR(40) NULL,
+    used_scopes VARCHAR(255) NULL,
+    denied_scopes VARCHAR(255) NULL,
+    metadata_json MEDIUMTEXT NULL,
+    created_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_ai_messages PRIMARY KEY (id),
+    CONSTRAINT fk_ai_msg_conv FOREIGN KEY (conversation_id) REFERENCES ai_conversations (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_ai_msg_conv_created ON ai_messages (conversation_id, created_at);
+
+CREATE TABLE ai_inventory_alerts (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    product_id BIGINT NOT NULL,
+    sku VARCHAR(64) NOT NULL,
+    product_name VARCHAR(200) NOT NULL,
+    warehouse_id BIGINT NOT NULL,
+    warehouse_name VARCHAR(150) NOT NULL,
+    alert_type VARCHAR(40) NOT NULL,
+    severity VARCHAR(20) NOT NULL,
+    actual_value DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    expected_value DECIMAL(15, 3) NULL,
+    description VARCHAR(1000) NOT NULL,
+    recommendation VARCHAR(1000) NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+    handled_by VARCHAR(100) NULL,
+    handled_at DATETIME(6) NULL,
+    detected_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    CONSTRAINT pk_ai_inventory_alerts PRIMARY KEY (id),
+    CONSTRAINT fk_ai_alert_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE,
+    CONSTRAINT fk_ai_alert_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_ai_alerts_filter ON ai_inventory_alerts (status, severity, alert_type, warehouse_id, detected_at);
+CREATE INDEX idx_ai_alerts_prod_wh ON ai_inventory_alerts (product_id, warehouse_id);
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V12__adjust_purchase_permissions_warehouse_manager.sql
+-- ----------------------------------------------------------------------------
+-- 1. Remove PO mutation permissions from PURCHASING_STAFF
+DELETE rp
+FROM role_permissions rp
+JOIN roles r ON rp.role_id = r.id
+JOIN permissions p ON rp.permission_id = p.id
+WHERE r.code = 'PURCHASING_STAFF'
+  AND p.code IN ('PURCHASE_CREATE', 'PURCHASE_SUBMIT', 'PURCHASE_CANCEL');
+
+-- 2. Grant PURCHASE_CREATE, PURCHASE_SUBMIT, PURCHASE_CANCEL to WAREHOUSE_MANAGER
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('PURCHASE_CREATE', 'PURCHASE_SUBMIT', 'PURCHASE_CANCEL')
+WHERE r.code = 'WAREHOUSE_MANAGER';
+
+-- 3. Guardrail: ensure MANAGER does NOT hold PURCHASE_CREATE or PURCHASE_SUBMIT (Maker-Checker)
+DELETE rp
+FROM role_permissions rp
+JOIN roles r ON rp.role_id = r.id
+JOIN permissions p ON rp.permission_id = p.id
+WHERE r.code = 'MANAGER'
+  AND p.code IN ('PURCHASE_CREATE', 'PURCHASE_SUBMIT');

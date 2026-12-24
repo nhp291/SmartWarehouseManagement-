@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Download, RotateCcw } from 'lucide-react'
+import { Download, FileSpreadsheet, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -24,6 +24,8 @@ import { listPartnersApi } from '@/features/partners/api/partners.api'
 import { listWarehousesApi } from '@/features/warehouses/api/warehouses.api'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
+import { useAuthStore } from '@/stores/auth.store'
+import { exportStyledExcel } from '../utils/excelExport'
 import {
   exportReportCsvApi,
   fetchInventoryReportApi,
@@ -62,6 +64,7 @@ const selectClass =
   'h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30'
 
 export function ReportsPage() {
+  const hasPermission = useAuthStore((s) => s.hasPermission)
   const [tab, setTab] = useState<ReportTab>('inventory')
   const [warehouseId, setWarehouseId] = useState('')
   const [categoryId, setCategoryId] = useState('')
@@ -80,26 +83,31 @@ export function ReportsPage() {
   const warehousesQuery = useQuery({
     queryKey: ['reports', 'ref-warehouses'],
     queryFn: () => listWarehousesApi({ page: 0, size: 100 }),
+    enabled: hasPermission(PERMISSIONS.WAREHOUSE_READ),
   })
 
   const categoriesQuery = useQuery({
     queryKey: ['reports', 'ref-categories'],
     queryFn: () => listCategoriesApi({ page: 0, size: 100 }),
+    enabled: hasPermission(PERMISSIONS.CATEGORY_READ),
   })
 
   const productsQuery = useQuery({
     queryKey: ['reports', 'ref-products'],
     queryFn: () => listProductsApi({ page: 0, size: 100 }),
+    enabled: hasPermission(PERMISSIONS.PRODUCT_READ),
   })
 
   const suppliersQuery = useQuery({
     queryKey: ['reports', 'ref-suppliers'],
     queryFn: () => listPartnersApi('suppliers', { page: 0, size: 100 }),
+    enabled: hasPermission(PERMISSIONS.SUPPLIER_READ),
   })
 
   const customersQuery = useQuery({
     queryKey: ['reports', 'ref-customers'],
     queryFn: () => listPartnersApi('customers', { page: 0, size: 100 }),
+    enabled: hasPermission(PERMISSIONS.CUSTOMER_READ),
   })
 
   const parsedWarehouseId = warehouseId ? Number(warehouseId) : undefined
@@ -259,6 +267,134 @@ export function ReportsPage() {
   const purchasePage = paginate(purchaseQuery.data ?? [])
   const salesPage = paginate(salesQuery.data ?? [])
   const supplierPerfPage = paginate(supplierPerfQuery.data ?? [])
+
+  const handleExportExcel = () => {
+    const exportedAt = new Date().toLocaleString('vi-VN')
+    const dateSuffix = new Date().toISOString().slice(0, 10)
+    const rangeInfo =
+      fromDate || toDate ? ` · Khoảng ngày: ${fromDate || '...'} → ${toDate || '...'}` : ''
+    const subtitle = `Ngày xuất: ${exportedAt}${rangeInfo} · Hệ thống ISCMS`
+
+    if (tab === 'inventory') {
+      const rows = inventoryQuery.data ?? []
+      if (!rows.length) return toast.error('Không có dữ liệu tồn kho để xuất')
+      exportStyledExcel({
+        filename: `ISCMS-Bao-cao-ton-kho-${dateSuffix}.xls`,
+        sheetName: 'Bao cao ton kho',
+        title: 'ISCMS — BÁO CÁO TỒN KHO HIỆN TẠI',
+        subtitle,
+        rows,
+        columns: [
+          { header: 'Mã SKU', width: 95, type: 'string', getValue: (r) => r.sku },
+          { header: 'Tên sản phẩm', width: 220, type: 'string', getValue: (r) => r.productName },
+          { header: 'Danh mục', width: 145, type: 'string', getValue: (r) => r.categoryName ?? '—' },
+          { header: 'Kho hàng', width: 165, type: 'string', getValue: (r) => r.warehouseName },
+          { header: 'Thực tồn', width: 85, type: 'number', sum: true, getValue: (r) => r.quantityOnHand },
+          { header: 'Giữ chỗ', width: 80, type: 'number', sum: true, getValue: (r) => r.quantityReserved },
+          { header: 'Khả dụng', width: 85, type: 'number', sum: true, getValue: (r) => r.quantityAvailable },
+          { header: 'Đang chuyển', width: 90, type: 'number', sum: true, getValue: (r) => r.quantityInTransit },
+          { header: 'Giá vốn TB (VNĐ)', width: 115, type: 'currency', getValue: (r) => Math.round(r.averageUnitCost) },
+          { header: 'Tổng giá trị (VNĐ)', width: 135, type: 'currency', sum: true, getValue: (r) => Math.round(r.totalValue) },
+        ],
+      })
+      toast.success('Đã xuất file Excel báo cáo tồn kho')
+      return
+    }
+
+    if (tab === 'movements') {
+      const rows = movementQuery.data ?? []
+      if (!rows.length) return toast.error('Không có dữ liệu biến động để xuất')
+      exportStyledExcel({
+        filename: `ISCMS-Bao-cao-bien-dong-${dateSuffix}.xls`,
+        sheetName: 'Bien dong kho',
+        title: 'ISCMS — BÁO CÁO BIẾN ĐỘNG TỒN KHO',
+        subtitle,
+        rows,
+        columns: [
+          { header: 'Mã giao dịch', width: 120, type: 'string', getValue: (r) => r.movementCode },
+          { header: 'Loại biến động', width: 120, type: 'date', getValue: (r) => r.movementType },
+          { header: 'Chứng từ', width: 110, type: 'string', getValue: (r) => r.referenceCode },
+          { header: 'Mã SKU', width: 95, type: 'string', getValue: (r) => r.sku },
+          { header: 'Tên sản phẩm', width: 200, type: 'string', getValue: (r) => r.productName },
+          { header: 'Kho hàng', width: 150, type: 'string', getValue: (r) => r.warehouseName },
+          { header: 'Biến động SL', width: 90, type: 'number', sum: true, getValue: (r) => r.quantityDelta },
+          { header: 'Đơn giá (VNĐ)', width: 110, type: 'currency', getValue: (r) => Math.round(r.unitCost) },
+          { header: 'Người thực hiện', width: 105, type: 'string', getValue: (r) => r.performedBy },
+          { header: 'Thời gian', width: 130, type: 'date', getValue: (r) => formatDateTime(r.movementAt) },
+        ],
+      })
+      toast.success('Đã xuất file Excel báo cáo biến động')
+      return
+    }
+
+    if (tab === 'purchases') {
+      const rows = purchaseQuery.data ?? []
+      if (!rows.length) return toast.error('Không có dữ liệu mua hàng để xuất')
+      exportStyledExcel({
+        filename: `ISCMS-Bao-cao-mua-hang-${dateSuffix}.xls`,
+        sheetName: 'Bao cao mua hang',
+        title: 'ISCMS — BÁO CÁO ĐƠN MUA HÀNG (PO)',
+        subtitle,
+        rows,
+        columns: [
+          { header: 'Số đơn PO', width: 115, type: 'string', getValue: (r) => r.poNumber },
+          { header: 'Nhà cung cấp', width: 210, type: 'string', getValue: (r) => r.supplierName },
+          { header: 'Kho nhập', width: 165, type: 'string', getValue: (r) => r.warehouseName },
+          { header: 'Ngày đặt', width: 95, type: 'date', getValue: (r) => formatDate(r.orderDate) },
+          { header: 'Trạng thái', width: 120, type: 'date', getValue: (r) => r.status },
+          { header: 'Tổng giá trị (VNĐ)', width: 140, type: 'currency', sum: true, getValue: (r) => Math.round(r.totalAmount) },
+        ],
+      })
+      toast.success('Đã xuất file Excel báo cáo mua hàng')
+      return
+    }
+
+    if (tab === 'sales') {
+      const rows = salesQuery.data ?? []
+      if (!rows.length) return toast.error('Không có dữ liệu bán hàng để xuất')
+      exportStyledExcel({
+        filename: `ISCMS-Bao-cao-ban-hang-${dateSuffix}.xls`,
+        sheetName: 'Bao cao ban hang',
+        title: 'ISCMS — BÁO CÁO ĐƠN BÁN HÀNG (SO)',
+        subtitle,
+        rows,
+        columns: [
+          { header: 'Số đơn SO', width: 115, type: 'string', getValue: (r) => r.soNumber },
+          { header: 'Khách hàng', width: 210, type: 'string', getValue: (r) => r.customerName },
+          { header: 'Kho xuất', width: 165, type: 'string', getValue: (r) => r.warehouseName },
+          { header: 'Ngày đặt', width: 95, type: 'date', getValue: (r) => formatDate(r.orderDate) },
+          { header: 'Trạng thái', width: 120, type: 'date', getValue: (r) => r.status },
+          { header: 'Tổng giá trị (VNĐ)', width: 140, type: 'currency', sum: true, getValue: (r) => Math.round(r.totalAmount) },
+        ],
+      })
+      toast.success('Đã xuất file Excel báo cáo bán hàng')
+      return
+    }
+
+    const rows = supplierPerfQuery.data ?? []
+    if (!rows.length) return toast.error('Không có dữ liệu nhà cung cấp để xuất')
+    exportStyledExcel({
+      filename: `ISCMS-Hieu-suat-NCC-${dateSuffix}.xls`,
+      sheetName: 'Hieu suat NCC',
+      title: 'ISCMS — BÁO CÁO HIỆU SUẤT NHÀ CUNG CẤP',
+      subtitle,
+      rows,
+      columns: [
+        { header: 'Mã NCC', width: 95, type: 'string', getValue: (r) => r.supplierCode },
+        { header: 'Tên nhà cung cấp', width: 230, type: 'string', getValue: (r) => r.supplierName },
+        { header: 'Tổng số đơn PO', width: 110, type: 'number', sum: true, getValue: (r) => r.totalOrders },
+        { header: 'Đơn hoàn tất nhận', width: 120, type: 'number', sum: true, getValue: (r) => r.receivedOrders },
+        {
+          header: 'Tỷ lệ hoàn tất (%)',
+          width: 115,
+          type: 'number',
+          getValue: (r) => (r.totalOrders > 0 ? Math.round((r.receivedOrders / r.totalOrders) * 100) : 0),
+        },
+        { header: 'Tổng giá trị mua (VNĐ)', width: 145, type: 'currency', sum: true, getValue: (r) => Math.round(r.totalSpend) },
+      ],
+    })
+    toast.success('Đã xuất file Excel hiệu suất nhà cung cấp')
+  }
 
   const inventoryColumns: DataTableColumn<InventoryReportRow>[] = [
     {
@@ -504,9 +640,20 @@ export function ReportsPage() {
               <RotateCcw className="size-4" />
               Đặt lại bộ lọc
             </Button>
+            <PermissionGate permission={PERMISSIONS.REPORT_EXPORT}>
+              <Button
+                size="sm"
+                onClick={handleExportExcel}
+                disabled={dateRangeInvalid}
+              >
+                <FileSpreadsheet className="size-4" />
+                Xuất Excel (.xls)
+              </Button>
+            </PermissionGate>
             {tab !== 'supplier-performance' && (
               <PermissionGate permission={PERMISSIONS.REPORT_EXPORT}>
                 <Button
+                  variant="outline"
                   size="sm"
                   onClick={handleExportCsv}
                   disabled={isExporting || dateRangeInvalid}
@@ -597,12 +744,12 @@ export function ReportsPage() {
                 className={`${selectClass} w-full`}
               >
                 <option value="">Tất cả loại</option>
-                <option value="INBOUND">INBOUND</option>
-                <option value="OUTBOUND">OUTBOUND</option>
-                <option value="ADJUSTMENT_IN">ADJUSTMENT_IN</option>
-                <option value="ADJUSTMENT_OUT">ADJUSTMENT_OUT</option>
-                <option value="TRANSFER_OUT">TRANSFER_OUT</option>
-                <option value="TRANSFER_IN">TRANSFER_IN</option>
+                <option value="INBOUND_RECEIPT">Nhập kho (INBOUND_RECEIPT)</option>
+                <option value="OUTBOUND_ISSUE">Xuất kho (OUTBOUND_ISSUE)</option>
+                <option value="ADJUSTMENT_IN">Điều chỉnh tăng (ADJUSTMENT_IN)</option>
+                <option value="ADJUSTMENT_OUT">Điều chỉnh giảm (ADJUSTMENT_OUT)</option>
+                <option value="TRANSFER_OUT">Chuyển kho xuất (TRANSFER_OUT)</option>
+                <option value="TRANSFER_IN">Chuyển kho nhập (TRANSFER_IN)</option>
               </select>
             </div>
           )}

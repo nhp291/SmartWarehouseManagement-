@@ -4,12 +4,13 @@ import { ApiClientError, type ApiResponse } from '@/types/api'
 import type { AuthTokenResponse } from '@/types/auth'
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api/v1'
+  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8081/api/v1'
 
 const AUTH_SKIP_REFRESH_PATHS = [
   '/auth/login',
   '/auth/refresh',
   '/auth/forgot-password',
+  '/auth/verify-reset-token',
   '/auth/reset-password',
 ]
 

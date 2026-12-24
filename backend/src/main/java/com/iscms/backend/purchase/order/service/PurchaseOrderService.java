@@ -259,7 +259,7 @@ public class PurchaseOrderService {
         eventPublisher.publishEvent(WorkflowNotificationEvent.toRoles(
                 "Purchase Order Rejected",
                 "PO " + saved.getPoNumber() + " was rejected: " + reason,
-                "PURCHASE", "PURCHASE_ORDER", saved.getId(), Set.of("PURCHASING_STAFF")
+                "PURCHASE", "PURCHASE_ORDER", saved.getId(), Set.of("WAREHOUSE_MANAGER", "PURCHASING_STAFF")
         ));
         return toResponse(saved);
     }

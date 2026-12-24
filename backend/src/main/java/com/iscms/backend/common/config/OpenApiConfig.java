@@ -19,9 +19,14 @@ public class OpenApiConfig {
     public OpenAPI iscmsOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("ISCMS Backend API")
-                        .version("v1")
-                        .description("Intelligent Supply Chain Management System — Modular Monolith REST API"))
+                        .title("ISCMS — Intelligent Supply Chain Management System API")
+                        .version("1.0.0")
+                        .description("""
+                                REST API cho Hệ thống Quản lý Chuỗi cung ứng & Kho thông minh (ISCMS — UTE Software Engineering).
+                                
+                                **Xác thực**: Sử dụng JWT Bearer Token từ `POST /api/v1/auth/login`.
+                                **Phân quyền**: RBAC 7 vai trò chuẩn hóa + phân vùng phạm vi kho (`user_warehouses`) + Maker-Checker.
+                                """))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME_NAME))
                 .components(new Components().addSecuritySchemes(
                         BEARER_SCHEME_NAME,

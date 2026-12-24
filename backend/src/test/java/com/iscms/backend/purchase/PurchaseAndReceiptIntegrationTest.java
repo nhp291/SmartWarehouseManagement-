@@ -61,7 +61,7 @@ class PurchaseAndReceiptIntegrationTest {
         databaseCleaner.resetNonBootstrapData();
         adminToken = login("testadmin", "TestAdmin@123").get("accessToken").asText();
 
-        createUser("purch01", "Purchasing@123", Set.of("PURCHASING_STAFF"));
+        createUser("purch01", "Purchasing@123", Set.of("WAREHOUSE_MANAGER"));
         createUser("mgr01", "Manager@123", Set.of("MANAGER"));
         createUser("whmgr01", "WhManager@123", Set.of("WAREHOUSE_MANAGER"));
 

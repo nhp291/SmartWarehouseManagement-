@@ -63,8 +63,7 @@ public class GoodsIssueService {
             Long warehouseId,
             GoodsIssueStatus status,
             UserPrincipal actor,
-            Pageable pageable
-    ) {
+            Pageable pageable) {
         if (warehouseId != null) {
             warehouseScopeService.assertCanAccessWarehouse(actor, warehouseId);
         }
@@ -105,7 +104,8 @@ public class GoodsIssueService {
     @Transactional
     public GoodsIssueResponse create(CreateGoodsIssueRequest request, UserPrincipal actor) {
         SalesOrder so = soRepository.findWithItemsById(request.salesOrderId())
-                .orElseThrow(() -> new ResourceNotFoundException("Sales order not found with id: " + request.salesOrderId()));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Sales order not found with id: " + request.salesOrderId()));
         warehouseScopeService.assertCanAccessWarehouse(actor, so.getWarehouseId());
 
         if (so.getStatus() != SalesOrderStatus.APPROVED && so.getStatus() != SalesOrderStatus.PROCESSING) {
@@ -120,7 +120,8 @@ public class GoodsIssueService {
         for (var reqItem : request.items()) {
             SalesOrderItem soItem = soItemMap.get(reqItem.soItemId());
             if (soItem == null) {
-                throw new ResourceNotFoundException("SO item " + reqItem.soItemId() + " does not belong to SO " + so.getSoNumber());
+                throw new ResourceNotFoundException(
+                        "SO item " + reqItem.soItemId() + " does not belong to SO " + so.getSoNumber());
             }
             if (reqItem.locationId() != null) {
                 warehouseQueryService.getActiveLocation(so.getWarehouseId(), reqItem.locationId());
@@ -156,8 +157,7 @@ public class GoodsIssueService {
         GoodsIssue saved = issueRepository.save(gi);
         eventPublisher.publishEvent(AuditEvent.success(
                 AuditEventType.ISSUE_CREATE, actor.getId(), actor.getUsername(), "GOODS_ISSUE",
-                String.valueOf(saved.getId()), "Created goods issue " + saved.getIssueNumber()
-        ));
+                String.valueOf(saved.getId()), "Created goods issue " + saved.getIssueNumber()));
         return toResponse(saved);
     }
 
@@ -176,8 +176,7 @@ public class GoodsIssueService {
 
         eventPublisher.publishEvent(AuditEvent.success(
                 AuditEventType.ISSUE_SUBMIT, actor.getId(), actor.getUsername(), "GOODS_ISSUE",
-                String.valueOf(saved.getId()), "Submitted goods issue " + saved.getIssueNumber()
-        ));
+                String.valueOf(saved.getId()), "Submitted goods issue " + saved.getIssueNumber()));
         return toResponse(saved);
     }
 
@@ -195,7 +194,8 @@ public class GoodsIssueService {
         }
 
         SalesOrder so = soRepository.findByIdForUpdate(gi.getSalesOrderId())
-                .orElseThrow(() -> new ResourceNotFoundException("Sales order not found with id: " + gi.getSalesOrderId()));
+                .orElseThrow(
+                        () -> new ResourceNotFoundException("Sales order not found with id: " + gi.getSalesOrderId()));
         if (so.getStatus() != SalesOrderStatus.APPROVED && so.getStatus() != SalesOrderStatus.PROCESSING) {
             throw new BusinessException("Sales order " + so.getSoNumber() + " is not open for outbound issue");
         }
@@ -227,8 +227,7 @@ public class GoodsIssueService {
                     giItem.getId(),
                     gi.getIssueNumber(),
                     "Outbound for SO " + so.getSoNumber(),
-                    actor.getUsername()
-            ));
+                    actor.getUsername()));
         }
 
         boolean allShipped = so.getItems().stream()
@@ -244,13 +243,11 @@ public class GoodsIssueService {
 
         eventPublisher.publishEvent(AuditEvent.success(
                 AuditEventType.ISSUE_CONFIRM, actor.getId(), actor.getUsername(), "GOODS_ISSUE",
-                String.valueOf(saved.getId()), "Confirmed goods issue " + saved.getIssueNumber()
-        ));
+                String.valueOf(saved.getId()), "Confirmed goods issue " + saved.getIssueNumber()));
         eventPublisher.publishEvent(WorkflowNotificationEvent.toRoles(
                 "Goods Issue Confirmed",
                 "Issue " + saved.getIssueNumber() + " for SO " + so.getSoNumber() + " dispatched.",
-                "ISSUE", "GOODS_ISSUE", saved.getId(), Set.of("SALES_STAFF", "MANAGER")
-        ));
+                "ISSUE", "GOODS_ISSUE", saved.getId(), Set.of("SALES_STAFF", "MANAGER")));
         return toResponse(saved);
     }
 
@@ -263,7 +260,11 @@ public class GoodsIssueService {
             throw new BusinessException("Only CONFIRMED goods issues can be marked delivered");
         }
         gi.setDeliveryStatus(DeliveryStatus.DELIVERED);
-        return toResponse(issueRepository.save(gi));
+        GoodsIssue saved = issueRepository.save(gi);
+        eventPublisher.publishEvent(AuditEvent.success(
+                AuditEventType.ISSUE_CONFIRM, actor.getId(), actor.getUsername(), "GOODS_ISSUE",
+                String.valueOf(saved.getId()), "Marked goods issue " + saved.getIssueNumber() + " as DELIVERED"));
+        return toResponse(saved);
     }
 
     @Transactional
@@ -279,8 +280,7 @@ public class GoodsIssueService {
 
         eventPublisher.publishEvent(AuditEvent.success(
                 AuditEventType.ISSUE_CANCEL, actor.getId(), actor.getUsername(), "GOODS_ISSUE",
-                String.valueOf(saved.getId()), "Cancelled goods issue " + saved.getIssueNumber()
-        ));
+                String.valueOf(saved.getId()), "Cancelled goods issue " + saved.getIssueNumber()));
         return toResponse(saved);
     }
 
@@ -298,8 +298,7 @@ public class GoodsIssueService {
                             p != null ? p.sku() : null,
                             p != null ? p.name() : null,
                             i.getLocationId(), i.getLotNumber(),
-                            i.getRequestedQuantity(), i.getIssuedQuantity(), i.getUnitPrice()
-                    );
+                            i.getRequestedQuantity(), i.getIssuedQuantity(), i.getUnitPrice());
                 })
                 .toList();
 
@@ -310,7 +309,6 @@ public class GoodsIssueService {
                 gi.getStatus(), gi.getDeliveryStatus(), gi.getNotes(),
                 gi.getPreparedBy(), gi.getSubmittedBy(), gi.getSubmittedAt(),
                 gi.getConfirmedBy(), gi.getConfirmedAt(),
-                gi.getCreatedBy(), gi.getCreatedAt(), gi.getVersion(), items
-        );
+                gi.getCreatedBy(), gi.getCreatedAt(), gi.getVersion(), items);
     }
 }

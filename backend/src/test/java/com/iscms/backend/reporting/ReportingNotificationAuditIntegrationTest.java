@@ -64,7 +64,7 @@ class ReportingNotificationAuditIntegrationTest {
         adminToken = login("testadmin", "TestAdmin@123").get("accessToken").asText();
 
         postAsAdmin("/api/v1/users", new CreateUserRequest("mgr01", "mgr01@iscms.local", "Manager@123", "Manager", null, Set.of("MANAGER")));
-        postAsAdmin("/api/v1/users", new CreateUserRequest("purch01", "purch01@iscms.local", "Purchasing@123", "Purchaser", null, Set.of("PURCHASING_STAFF")));
+        postAsAdmin("/api/v1/users", new CreateUserRequest("purch01", "purch01@iscms.local", "Purchasing@123", "Warehouse Manager", null, Set.of("WAREHOUSE_MANAGER")));
 
         managerToken = login("mgr01", "Manager@123").get("accessToken").asText();
         purchaserToken = login("purch01", "Purchasing@123").get("accessToken").asText();

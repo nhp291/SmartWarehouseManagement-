@@ -50,6 +50,8 @@ class AuthServiceImplTest {
     @Mock
     private LoginSecurityService loginSecurityService;
     @Mock
+    private PasswordResetMailService passwordResetMailService;
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     private PasswordEncoder passwordEncoder;
@@ -73,6 +75,7 @@ class AuthServiceImplTest {
                 passwordEncoder,
                 jwtService,
                 loginSecurityService,
+                passwordResetMailService,
                 eventPublisher,
                 new MockEnvironment().withProperty("spring.profiles.active", "test")
         );

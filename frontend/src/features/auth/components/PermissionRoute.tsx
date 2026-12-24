@@ -13,6 +13,8 @@ export function PermissionRoute({
   roles = [],
   children,
 }: PermissionRouteProps) {
+  // Subscribe to user so route guards re-evaluate when user permissions change
+  useAuthStore((s) => s.user)
   const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission)
   const hasRole = useAuthStore((s) => s.hasRole)
 

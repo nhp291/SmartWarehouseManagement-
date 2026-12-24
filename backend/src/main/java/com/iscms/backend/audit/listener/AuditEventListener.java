@@ -20,7 +20,7 @@ public class AuditEventListener {
 
     @EventListener
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void onAuditEvent(AuditEvent event) {
+    public void onAuditEvent(AuditEvent event) { 
         AuditLog logEntry = AuditLog.builder()
                 .eventType(event.eventType().name())
                 .module(event.module())

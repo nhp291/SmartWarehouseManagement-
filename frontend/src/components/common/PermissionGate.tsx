@@ -14,6 +14,8 @@ export function PermissionGate({
   fallback = null,
   children,
 }: PermissionGateProps) {
+  // Subscribe to user so permission gates re-render when user permissions change
+  useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission)
 

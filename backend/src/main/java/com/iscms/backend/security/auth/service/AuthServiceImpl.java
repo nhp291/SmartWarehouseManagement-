@@ -20,6 +20,7 @@ import com.iscms.backend.security.auth.dto.LogoutRequest;
 import com.iscms.backend.security.auth.dto.RefreshTokenRequest;
 import com.iscms.backend.security.auth.dto.SessionResponse;
 import com.iscms.backend.security.auth.dto.UpdateProfileRequest;
+import com.iscms.backend.security.auth.dto.VerifyResetTokenRequest;
 import com.iscms.backend.security.auth.entity.PasswordResetToken;
 import com.iscms.backend.security.auth.entity.RefreshToken;
 import com.iscms.backend.security.auth.repository.PasswordResetTokenRepository;
@@ -59,6 +60,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final LoginSecurityService loginSecurityService;
+    private final PasswordResetMailService passwordResetMailService;
     private final ApplicationEventPublisher eventPublisher;
     private final Environment environment;
 
@@ -275,7 +277,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public ForgotPasswordResponse forgotPassword(ForgotPasswordRequest request, String ipAddress) {
-        String genericMessage = "If an active account exists for this email, password reset instructions have been generated.";
+        String genericMessage = "Nếu email tồn tại và đang hoạt động, mã xác nhận 6 chữ số đã được gửi tới hộp thư của bạn.";
         String email = request.email().trim();
         Instant now = Instant.now();
 
@@ -286,25 +288,48 @@ public class AuthServiceImpl implements AuthService {
 
         passwordResetTokenRepository.invalidateUnusedByUserId(user.getId(), now);
 
-        byte[] randomBytes = new byte[32];
-        SECURE_RANDOM.nextBytes(randomBytes);
-        String rawResetToken = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
+        String rawResetCode = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
 
         PasswordResetToken resetEntity = new PasswordResetToken();
         resetEntity.setUserId(user.getId());
-        resetEntity.setTokenHash(jwtService.sha256Hex(rawResetToken));
+        resetEntity.setTokenHash(jwtService.sha256Hex(rawResetCode));
         resetEntity.setExpiresAt(now.plus(RESET_TOKEN_TTL));
         resetEntity.setUsed(false);
         passwordResetTokenRepository.save(resetEntity);
 
+        boolean emailSent = passwordResetMailService.sendResetOtp(user.getEmail(), user.getFullName(), rawResetCode);
+
         eventPublisher.publishEvent(new AuditEvent(
                 AuditEventType.PASSWORD_RESET_REQUEST, user.getId(), user.getUsername(), TARGET_USER,
-                String.valueOf(user.getId()), "SUCCESS", "Password reset token requested", ipAddress
+                String.valueOf(user.getId()), "SUCCESS",
+                emailSent ? "Password reset OTP emailed to user" : "Password reset OTP generated (SMTP not configured)",
+                ipAddress
         ));
 
         List<String> activeProfiles = Arrays.asList(environment.getActiveProfiles());
-        boolean exposeDebugToken = activeProfiles.contains("dev") || activeProfiles.contains("test");
-        return new ForgotPasswordResponse(genericMessage, exposeDebugToken ? rawResetToken : null);
+        boolean isTest = activeProfiles.contains("test");
+        boolean isDevWithoutMail = activeProfiles.contains("dev") && !emailSent;
+        return new ForgotPasswordResponse(genericMessage, (isTest || isDevWithoutMail) ? rawResetCode : null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void verifyResetToken(VerifyResetTokenRequest request) {
+        String tokenHash = jwtService.sha256Hex(request.token().trim());
+        Instant now = Instant.now();
+
+        PasswordResetToken resetToken = passwordResetTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new UnauthorizedException(ErrorCode.TOKEN_INVALID, "Mã xác nhận không đúng hoặc đã hết hạn"));
+
+        if (resetToken.isUsed() || resetToken.getExpiresAt().isBefore(now)) {
+            throw new UnauthorizedException(ErrorCode.TOKEN_INVALID, "Mã xác nhận không đúng hoặc đã hết hạn");
+        }
+
+        User user = userRepository.findById(resetToken.getUserId())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        if (user.getStatus() == UserStatus.INACTIVE || user.getStatus() == UserStatus.LOCKED) {
+            throw new AppException(ErrorCode.ACCOUNT_LOCKED, ErrorCode.ACCOUNT_LOCKED.getDefaultMessage());
+        }
     }
 
     @Override
@@ -322,7 +347,7 @@ public class AuthServiceImpl implements AuthService {
 
         User user = userRepository.findById(resetToken.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
-        if (user.getStatus() == UserStatus.INACTIVE) {
+        if (user.getStatus() == UserStatus.INACTIVE || user.getStatus() == UserStatus.LOCKED) {
             throw new AppException(ErrorCode.ACCOUNT_LOCKED, ErrorCode.ACCOUNT_LOCKED.getDefaultMessage());
         }
 

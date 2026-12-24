@@ -16,6 +16,8 @@ class LlmClient:
     @property
     def is_configured(self) -> bool:
         provider = self.settings.llm_provider.strip().lower()
+        if provider == "ollama":
+            return True
         return provider in {"openai", "openai-compatible", "gemini"} and bool(
             self.settings.llm_api_key.strip()
         )
@@ -25,32 +27,35 @@ class LlmClient:
             return None
 
         provider = self.settings.llm_provider.strip().lower()
-        timeout = max(2.0, float(self.settings.llm_timeout_seconds))
+        base_timeout = max(2.0, float(self.settings.llm_timeout_seconds))
+        timeout = max(45.0, base_timeout) if provider == "ollama" else base_timeout
 
         try:
-            if provider in {"openai", "openai-compatible"}:
-                return self._call_openai_compatible(system_prompt, user_prompt, timeout)
+            if provider in {"openai", "openai-compatible", "ollama"}:
+                return self._call_openai_compatible(system_prompt, user_prompt, timeout, is_ollama=(provider == "ollama"))
             if provider == "gemini":
                 return self._call_gemini(system_prompt, user_prompt, timeout)
         except Exception as exc:
             # Never log credentials or raise upstream LLM outages to break analytics
-            logger.warning("LLM provider '%s' unavailable: %s", provider, type(exc).__name__)
+            logger.warning("LLM provider '%s' unavailable: %s - %s", provider, type(exc).__name__, str(exc)[:200])
             return None
 
         return None
 
     def _call_openai_compatible(
-        self, system_prompt: str, user_prompt: str, timeout: float
+        self, system_prompt: str, user_prompt: str, timeout: float, *, is_ollama: bool = False
     ) -> str | None:
-        base_url = self.settings.llm_base_url.strip().rstrip("/") or "https://api.openai.com/v1"
+        default_base = "http://localhost:11434/v1" if is_ollama else "https://api.openai.com/v1"
+        base_url = self.settings.llm_base_url.strip().rstrip("/") or default_base
         url = f"{base_url}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {self.settings.llm_api_key.strip()}",
-            "Content-Type": "application/json",
-        }
+        headers = {"Content-Type": "application/json"}
+        api_key = self.settings.llm_api_key.strip()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        default_model = "qwen2.5:7b" if is_ollama else "gpt-4o-mini"
         payload = {
-            "model": self.settings.llm_model.strip() or "gpt-4o-mini",
-            "temperature": 0.1,
+            "model": self.settings.llm_model.strip() or default_model,
+            "temperature": 0.2,
             "max_tokens": self.settings.llm_max_tokens,
             "messages": [
                 {"role": "system", "content": system_prompt},

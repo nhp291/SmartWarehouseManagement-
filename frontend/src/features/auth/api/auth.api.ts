@@ -38,6 +38,10 @@ export async function forgotPasswordApi(
   return res.data.data
 }
 
+export async function verifyResetTokenApi(token: string): Promise<void> {
+  await apiClient.post('/auth/verify-reset-token', { token })
+}
+
 export async function resetPasswordApi(payload: ResetPasswordPayload): Promise<void> {
   await apiClient.post('/auth/reset-password', payload)
 }

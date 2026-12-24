@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router-dom'
+import { FloatingAiChat } from '@/features/ai/components/FloatingAiChat'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 
@@ -14,6 +15,7 @@ export function AppShell() {
           </div>
         </main>
       </div>
+      <FloatingAiChat />
     </div>
   )
 }

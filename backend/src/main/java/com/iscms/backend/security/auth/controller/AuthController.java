@@ -15,6 +15,7 @@ import com.iscms.backend.security.auth.dto.LogoutRequest;
 import com.iscms.backend.security.auth.dto.RefreshTokenRequest;
 import com.iscms.backend.security.auth.dto.SessionResponse;
 import com.iscms.backend.security.auth.dto.UpdateProfileRequest;
+import com.iscms.backend.security.auth.dto.VerifyResetTokenRequest;
 import com.iscms.backend.security.auth.service.AuthService;
 import com.iscms.backend.security.auth.service.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -88,13 +89,23 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     @SecurityRequirements
-    @Operation(summary = "Request password reset token", description = "Public endpoint. Generates a SHA-256 hashed reset token valid for 15 minutes.")
+    @Operation(summary = "Request password reset OTP", description = "Public endpoint. Generates a 6-digit OTP (SHA-256 hashed, valid 15m) and emails it to the account email.")
     public ResponseEntity<ApiResponse<ForgotPasswordResponse>> forgotPassword(
             @Valid @RequestBody ForgotPasswordRequest request,
             HttpServletRequest httpRequest
     ) {
         ForgotPasswordResponse response = authService.forgotPassword(request, extractClientIp(httpRequest));
         return ResponseEntity.ok(ApiResponse.ok(response.message(), response));
+    }
+
+    @PostMapping("/verify-reset-token")
+    @SecurityRequirements
+    @Operation(summary = "Verify password reset OTP code", description = "Public endpoint. Verifies that the 6-digit reset code is valid and not expired before showing the new password form.")
+    public ResponseEntity<ApiResponse<Void>> verifyResetToken(
+            @Valid @RequestBody VerifyResetTokenRequest request
+    ) {
+        authService.verifyResetToken(request);
+        return ResponseEntity.ok(ApiResponse.ok("Reset code verified successfully", null));
     }
 
     @PostMapping("/reset-password")
@@ -196,10 +207,14 @@ public class AuthController {
     }
 
     private String extractClientIp(HttpServletRequest request) {
+        String ip = request.getRemoteAddr();
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
+            ip = forwarded.split(",")[0].trim();
         }
-        return request.getRemoteAddr();
+        if (ip != null && ip.length() > 64) {
+            return ip.substring(0, 64);
+        }
+        return ip;
     }
 }

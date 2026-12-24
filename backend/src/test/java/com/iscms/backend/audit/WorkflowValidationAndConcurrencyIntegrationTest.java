@@ -86,7 +86,7 @@ class WorkflowValidationAndConcurrencyIntegrationTest {
 
         postAsAdmin("/api/v1/users", new CreateUserRequest("mgr_q", "mgr_q@iscms.local", "Manager@123", "Mgr", null, Set.of("MANAGER")));
         postAsAdmin("/api/v1/users", new CreateUserRequest("sales_q", "sales_q@iscms.local", "Sales@1234", "Sales", null, Set.of("SALES_STAFF")));
-        postAsAdmin("/api/v1/users", new CreateUserRequest("purch_q", "purch_q@iscms.local", "Purch@1234", "Purch", null, Set.of("PURCHASING_STAFF")));
+        postAsAdmin("/api/v1/users", new CreateUserRequest("purch_q", "purch_q@iscms.local", "Purch@1234", "Warehouse Mgr", null, Set.of("WAREHOUSE_MANAGER")));
 
         managerToken = login("mgr_q", "Manager@123");
         salesToken = login("sales_q", "Sales@1234");

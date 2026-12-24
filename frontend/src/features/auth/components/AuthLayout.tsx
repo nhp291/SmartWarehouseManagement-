@@ -96,10 +96,6 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
           </div>
         </div>
 
-        <div className="relative flex items-center justify-between border-t border-white/10 pt-4 text-xs text-slate-400">
-          <span>Spring Boot 3.3 · MySQL 8 · FastAPI · React 19</span>
-          <span className="font-mono text-[11px] text-slate-500">v1.0 Enterprise</span>
-        </div>
       </div>
 
       <div className="relative flex flex-col justify-center bg-background bg-workspace-mesh p-6 sm:p-10 lg:col-span-6 xl:col-span-5">

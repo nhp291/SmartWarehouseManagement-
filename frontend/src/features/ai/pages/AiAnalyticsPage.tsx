@@ -33,15 +33,19 @@ export function AiAnalyticsPage() {
   const [historyType, setHistoryType] = useState('')
   const [historyPage, setHistoryPage] = useState(0)
 
+  const canReadProducts = hasPermission(PERMISSIONS.PRODUCT_READ)
+  const canReadWarehouses = hasPermission(PERMISSIONS.WAREHOUSE_READ)
+
   const productsQuery = useQuery({
     queryKey: ['ai', 'ref-products'],
     queryFn: () => listProductsApi({ status: 'ACTIVE', page: 0, size: 100 }),
-    enabled: canForecast,
+    enabled: canForecast && canReadProducts,
   })
 
   const warehousesQuery = useQuery({
     queryKey: ['ai', 'ref-warehouses'],
     queryFn: () => listWarehousesApi({ status: 'ACTIVE', page: 0, size: 100 }),
+    enabled: canReadWarehouses,
   })
 
   const historyQuery = useQuery({

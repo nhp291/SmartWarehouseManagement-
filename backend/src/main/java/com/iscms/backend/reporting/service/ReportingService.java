@@ -462,9 +462,9 @@ public class ReportingService {
                 for (var r : getInventoryReport(warehouseId, null, null, actor)) {
                     sb.append(csv(r.sku())).append(',').append(csv(r.productName())).append(',')
                             .append(csv(r.categoryName())).append(',').append(csv(r.warehouseName())).append(',')
-                            .append(r.quantityOnHand()).append(',').append(r.quantityReserved()).append(',')
-                            .append(r.quantityAvailable()).append(',').append(r.quantityInTransit()).append(',')
-                            .append(r.averageUnitCost()).append(',').append(r.totalValue()).append('\n');
+                            .append(csvNum(r.quantityOnHand(), 3)).append(',').append(csvNum(r.quantityReserved(), 3)).append(',')
+                            .append(csvNum(r.quantityAvailable(), 3)).append(',').append(csvNum(r.quantityInTransit(), 3)).append(',')
+                            .append(csvNum(r.averageUnitCost(), 2)).append(',').append(csvNum(r.totalValue(), 0)).append('\n');
                 }
             }
             case "PURCHASES" -> {
@@ -472,7 +472,7 @@ public class ReportingService {
                 for (var r : getPurchaseReport(warehouseId, null, null, fromDate, toDate, actor)) {
                     sb.append(csv(r.poNumber())).append(',').append(csv(r.supplierName())).append(',')
                             .append(csv(r.warehouseName())).append(',').append(r.orderDate()).append(',')
-                            .append(r.status()).append(',').append(r.totalAmount()).append('\n');
+                            .append(r.status()).append(',').append(csvNum(r.totalAmount(), 0)).append('\n');
                 }
             }
             case "SALES" -> {
@@ -480,7 +480,7 @@ public class ReportingService {
                 for (var r : getSalesReport(warehouseId, null, null, fromDate, toDate, actor)) {
                     sb.append(csv(r.soNumber())).append(',').append(csv(r.customerName())).append(',')
                             .append(csv(r.warehouseName())).append(',').append(r.orderDate()).append(',')
-                            .append(r.status()).append(',').append(r.totalAmount()).append('\n');
+                            .append(r.status()).append(',').append(csvNum(r.totalAmount(), 0)).append('\n');
                 }
             }
             default -> {
@@ -489,7 +489,7 @@ public class ReportingService {
                     sb.append(csv(r.movementCode())).append(',').append(r.movementType()).append(',')
                             .append(csv(r.referenceCode())).append(',').append(csv(r.sku())).append(',')
                             .append(csv(r.productName())).append(',').append(csv(r.warehouseName())).append(',')
-                            .append(r.quantityDelta()).append(',').append(r.unitCost()).append(',')
+                            .append(csvNum(r.quantityDelta(), 3)).append(',').append(csvNum(r.unitCost(), 0)).append(',')
                             .append(csv(r.performedBy())).append(',').append(r.movementAt()).append('\n');
                 }
             }
@@ -497,11 +497,26 @@ public class ReportingService {
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    private String csvNum(BigDecimal value, int scale) {
+        if (value == null) {
+            return "0";
+        }
+        BigDecimal rounded = value.setScale(scale, java.math.RoundingMode.HALF_UP).stripTrailingZeros();
+        return rounded.compareTo(BigDecimal.ZERO) == 0 ? "0" : rounded.toPlainString();
+    }
+
     private String csv(String value) {
         if (value == null) {
             return "";
         }
-        String escaped = value.replace("\"", "\"\"");
+        String safe = value;
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                safe = "'" + safe;
+            }
+        }
+        String escaped = safe.replace("\"", "\"\"");
         return "\"" + escaped + "\"";
     }
 

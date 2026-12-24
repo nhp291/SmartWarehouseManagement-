@@ -1,17 +1,17 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:8081}
 
 spring:
   application:
     name: iscms-backend
   config:
-    import: optional:file:.env[.properties]
+    import: optional:file:.env[.properties],optional:file:backend/.env[.properties]
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   datasource:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:iscms_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8
-    username: ${DB_USERNAME:iscms_user}
-    password: ${DB_PASSWORD:iscms_dev_password}
+    username: ${DB_USERNAME:iscms_db}
+    password: ${DB_PASSWORD:nhp291}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       maximum-pool-size: 10
@@ -29,6 +29,21 @@ spring:
     locations: classpath:db/migration
     clean-disabled: true
     baseline-on-migrate: false
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 management:
   endpoints:
@@ -60,6 +75,6 @@ app:
     base-url: ${AI_SERVICE_BASE_URL:http://localhost:8000}
     internal-api-key: ${AI_INTERNAL_API_KEY:}
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:3000}
-    read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:15000}
+    read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:45000}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}

@@ -259,7 +259,9 @@ export async function askAiAssistantApi(payload: {
   warehouseId?: number
   conversationId?: number
 }): Promise<AssistantResult> {
-  const res = await apiClient.post<ApiResponse<AssistantResult>>('/ai/chat', payload)
+  const res = await apiClient.post<ApiResponse<AssistantResult>>('/ai/chat', payload, {
+    timeout: 60000,
+  })
   return res.data.data
 }
 
