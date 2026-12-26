@@ -105,13 +105,17 @@ export interface StockTransferItem {
   }>
 }
 
-export async function listStocktakesApi(params: {
-  keyword?: string
-  status?: StocktakeStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<StocktakeItem>> {
+export async function listStocktakesApi(
+  params: {
+    keyword?: string
+    status?: StocktakeStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<StocktakeItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<StocktakeItem>>>('/stocktakes', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       status: params.status || undefined,
@@ -163,13 +167,17 @@ export async function cancelStocktakeApi(id: number): Promise<StocktakeItem> {
   return res.data.data
 }
 
-export async function listAdjustmentsApi(params: {
-  keyword?: string
-  status?: StockAdjustmentStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<StockAdjustmentItem>> {
+export async function listAdjustmentsApi(
+  params: {
+    keyword?: string
+    status?: StockAdjustmentStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<StockAdjustmentItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<StockAdjustmentItem>>>('/adjustments', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       status: params.status || undefined,
@@ -225,13 +233,17 @@ export async function cancelAdjustmentApi(id: number): Promise<StockAdjustmentIt
   return res.data.data
 }
 
-export async function listTransfersApi(params: {
-  keyword?: string
-  status?: StockTransferStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<StockTransferItem>> {
+export async function listTransfersApi(
+  params: {
+    keyword?: string
+    status?: StockTransferStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<StockTransferItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<StockTransferItem>>>('/transfers', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       status: params.status || undefined,

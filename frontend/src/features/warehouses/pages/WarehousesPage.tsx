@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { MapPin, MoreHorizontal, Pencil, Plus, Power, Trash2, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
@@ -32,6 +32,8 @@ import {
   WarehouseScopeDialog,
   type WarehouseFormValues,
 } from '@/features/warehouses/components/WarehouseDialogs'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -43,8 +45,8 @@ export function WarehousesPage() {
   const canAssignScope = hasPermission(PERMISSIONS.WAREHOUSE_SCOPE_ASSIGN)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<WarehouseStatus | ''>('')
-  const [page, setPage] = useState(0)
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<WarehouseItem | null>(null)
@@ -56,15 +58,18 @@ export function WarehousesPage() {
     nextStatus: WarehouseStatus
   } | null>(null)
 
-  const warehousesQuery = useQuery({
-    queryKey: ['warehouses', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listWarehousesApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const warehousesQuery = useInfiniteSearch({
+    queryKey: ['warehouses', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listWarehousesApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const saveMutation = useMutation({
@@ -225,27 +230,22 @@ export function WarehousesPage() {
 
       <DataTable
         columns={columns}
-        rows={warehousesQuery.data?.items ?? []}
+        rows={warehousesQuery.items}
         getRowId={(r) => r.id}
         isLoading={warehousesQuery.isLoading}
+        isFetching={warehousesQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void warehousesQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm mã hoặc tên kho..."
         filterSlot={
           <div className="w-40">
             <Select
               aria-label="Lọc trạng thái"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as WarehouseStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as WarehouseStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="ACTIVE">ACTIVE</option>
@@ -253,11 +253,10 @@ export function WarehousesPage() {
             </Select>
           </div>
         }
-        page={warehousesQuery.data?.page ?? page}
-        size={warehousesQuery.data?.size ?? 15}
-        totalElements={warehousesQuery.data?.totalElements ?? 0}
-        totalPages={warehousesQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={warehousesQuery.totalElements}
+        hasNextPage={warehousesQuery.hasNextPage}
+        isFetchingNextPage={warehousesQuery.isFetchingNextPage}
+        onLoadMore={() => void warehousesQuery.fetchNextPage()}
       />
 
       <WarehouseFormDialog

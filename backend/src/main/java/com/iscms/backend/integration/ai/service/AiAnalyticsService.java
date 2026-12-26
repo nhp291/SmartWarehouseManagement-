@@ -170,13 +170,35 @@ public class AiAnalyticsService {
                 )
         );
 
+        Double categoryAvg = null;
+        if (history.isEmpty() && product.categoryId() != null) {
+            MapSqlParameterSource catParams = new MapSqlParameterSource()
+                    .addValue("catId", product.categoryId())
+                    .addValue("since", Timestamp.from(Instant.now().minus(60, ChronoUnit.DAYS)));
+            String catWh = buildWarehouseClause("sm.warehouse_id", scopedWh, catParams);
+            Double catTotal = jdbc.queryForObject(
+                    "SELECT COALESCE(AVG(prod_daily), 0) FROM (" +
+                            "  SELECT sm.product_id, SUM(ABS(sm.quantity_delta)) / 60.0 AS prod_daily " +
+                            "  FROM stock_movements sm JOIN products p ON p.id = sm.product_id " +
+                            "  WHERE p.category_id = :catId AND sm.movement_type IN ('OUTBOUND_ISSUE', 'TRANSFER_OUT') " +
+                            "    AND sm.movement_at >= :since " + catWh +
+                            "  GROUP BY sm.product_id" +
+                            ") t",
+                    catParams, Double.class
+            );
+            if (catTotal != null && catTotal > 0.0) {
+                categoryAvg = Math.round(catTotal * 1000.0) / 1000.0;
+            }
+        }
+
         AiDtos.ForecastResult result = aiServiceClient.forecast(new AiDtos.FastApiForecastRequest(
                 product.id(),
                 product.sku(),
                 product.name(),
                 request.warehouseId(),
                 horizon,
-                history
+                history,
+                categoryAvg
         ));
 
         validateForecastOutput(result, product.id());
@@ -214,6 +236,7 @@ public class AiAnalyticsService {
         List<Long> scopedWh = resolveWarehouseFilter(warehouseId, actor);
 
         Map<Long, SupplierInfo> latestSuppliers = loadLatestSupplierByProduct();
+        Map<Long, SupplierLeadTimeStats> supplierLeadTimes = loadSupplierLeadTimeStats();
         Map<String, Double> incomingByProdWh = loadIncomingPoQuantities(scopedWh);
 
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -221,7 +244,7 @@ public class AiAnalyticsService {
         String whClause = buildWarehouseClause("w.id", scopedWh, params);
 
         List<AiDtos.ReorderCandidateInput> candidates = jdbc.query(
-                "SELECT p.id AS product_id, p.sku, p.name AS product_name, u.code AS unit_code, " +
+                "SELECT p.id AS product_id, p.sku, p.name AS product_name, u.code AS unit_code, p.purchase_price, " +
                         "w.id AS warehouse_id, w.name AS warehouse_name, " +
                         "COALESCE(sb_agg.on_hand_qty, 0) AS on_hand_qty, " +
                         "COALESCE(sb_agg.reserved_qty, 0) AS reserved_qty, " +
@@ -248,9 +271,13 @@ public class AiAnalyticsService {
                     long productId = rs.getLong("product_id");
                     long whId = rs.getLong("warehouse_id");
                     SupplierInfo supplier = latestSuppliers.get(productId);
+                    SupplierLeadTimeStats ltStats = supplier != null ? supplierLeadTimes.get(supplier.supplierId()) : null;
+                    int leadTime = ltStats != null ? Math.max(1, (int) Math.round(ltStats.avgDays())) : 5;
+                    Double ltStd = ltStats != null ? ltStats.stdDev() : 1.0;
                     double avgDailyDemand = rs.getDouble("outbound_qty") / lookbackDays;
                     double minStock = rs.getDouble("min_stock_level");
                     double incoming = incomingByProdWh.getOrDefault(productId + ":" + whId, 0.0);
+                    double unitCost = rs.getDouble("purchase_price");
                     return new AiDtos.ReorderCandidateInput(
                             productId,
                             rs.getString("sku"),
@@ -263,10 +290,16 @@ public class AiAnalyticsService {
                             Math.max(0.0, rs.getDouble("available_qty")),
                             incoming,
                             minStock,
-                            minStock,
                             null,
+                            leadTime,
+                            ltStd,
                             avgDailyDemand,
-                            avgDailyDemand * (5 + reviewPeriodDays),
+                            avgDailyDemand * 0.35,
+                            0.95,
+                            unitCost > 0 ? unitCost : null,
+                            null,
+                            null,
+                            avgDailyDemand * (leadTime + reviewPeriodDays),
                             supplier != null ? supplier.supplierId() : null,
                             supplier != null ? supplier.supplierName() : null
                     );
@@ -726,6 +759,7 @@ public class AiAnalyticsService {
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("suggestions", result.suggestions() != null ? result.suggestions() : List.of());
             meta.put("dataTables", result.dataTables() != null ? result.dataTables() : List.of());
+            meta.put("proposedActions", result.proposedActions() != null ? result.proposedActions() : List.of());
             meta.put("llmUsed", Boolean.TRUE.equals(result.llmUsed()));
             meta.put("llmProvider", result.llmProvider());
             return objectMapper.writeValueAsString(meta);
@@ -741,6 +775,7 @@ public class AiAnalyticsService {
                 ? Arrays.asList(m.getDeniedScopes().split(",")) : List.of();
         List<String> suggestions = List.of();
         List<AiDtos.AssistantTableBlock> tables = List.of();
+        List<AiDtos.AssistantAction> actions = List.of();
         Boolean llmUsed = false;
         String llmProvider = null;
 
@@ -749,6 +784,7 @@ public class AiAnalyticsService {
                 Map<String, Object> meta = objectMapper.readValue(m.getMetadataJson(), new TypeReference<>() {});
                 suggestions = objectMapper.convertValue(meta.getOrDefault("suggestions", List.of()), new TypeReference<>() {});
                 tables = objectMapper.convertValue(meta.getOrDefault("dataTables", List.of()), new TypeReference<>() {});
+                actions = objectMapper.convertValue(meta.getOrDefault("proposedActions", List.of()), new TypeReference<>() {});
                 Object usedFlag = meta.get("llmUsed");
                 llmUsed = usedFlag instanceof Boolean b ? b : Boolean.FALSE;
                 Object prov = meta.get("llmProvider");
@@ -759,7 +795,7 @@ public class AiAnalyticsService {
         }
         return new AiDtos.AiMessageItem(
                 m.getId(), m.getConversationId(), m.getRole(), m.getContent(),
-                m.getIntent(), used, denied, suggestions, tables, llmUsed, llmProvider, m.getCreatedAt()
+                m.getIntent(), used, denied, suggestions, tables, actions, llmUsed, llmProvider, m.getCreatedAt()
         );
     }
 
@@ -1200,5 +1236,371 @@ public class AiAnalyticsService {
         recommendationRepository.save(rec);
     }
 
+    // =========================================================================
+    // New Supply Chain Intelligence, What-If, Briefing & OCR Methods
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public AiDtos.ExpiryRiskResult analyzeExpiryRisk(Long warehouseId, Integer horizonDays, UserPrincipal actor) {
+        int horizon = (horizonDays != null && horizonDays >= 7) ? Math.min(horizonDays, 365) : 60;
+        List<Long> scopedWh = resolveWarehouseFilter(warehouseId, actor);
+
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("horizonDays", horizon)
+                .addValue("since", Timestamp.from(Instant.now().minus(30, ChronoUnit.DAYS)));
+        String whClause = buildWarehouseClause("sb.warehouse_id", scopedWh, params);
+
+        List<AiDtos.ExpiringLotInput> lots = jdbc.query(
+                "SELECT sb.product_id, p.sku, p.name AS product_name, sb.warehouse_id, w.name AS warehouse_name, " +
+                        "COALESCE(sb.lot_number, '') AS lot_number, sb.expiry_date, " +
+                        "DATEDIFF(sb.expiry_date, CURDATE()) AS days_left, " +
+                        "sb.quantity_on_hand, COALESCE(sb.average_unit_cost, p.purchase_price, 0) AS unit_cost, " +
+                        "COALESCE(sm_agg.out_qty, 0) / 30.0 AS avg_daily_demand " +
+                        "FROM stock_balances sb " +
+                        "JOIN products p ON p.id = sb.product_id " +
+                        "JOIN warehouses w ON w.id = sb.warehouse_id " +
+                        "LEFT JOIN (SELECT product_id, warehouse_id, SUM(ABS(quantity_delta)) AS out_qty " +
+                        "           FROM stock_movements WHERE movement_type IN ('OUTBOUND_ISSUE', 'TRANSFER_OUT') " +
+                        "           AND movement_at >= :since GROUP BY product_id, warehouse_id) sm_agg " +
+                        "  ON sm_agg.product_id = sb.product_id AND sm_agg.warehouse_id = sb.warehouse_id " +
+                        "WHERE sb.quantity_on_hand > 0 AND sb.expiry_date IS NOT NULL " +
+                        "  AND DATEDIFF(sb.expiry_date, CURDATE()) <= :horizonDays " + whClause +
+                        " ORDER BY sb.expiry_date ASC LIMIT 200",
+                params,
+                (rs, rowNum) -> new AiDtos.ExpiringLotInput(
+                        rs.getLong("product_id"),
+                        rs.getString("sku"),
+                        rs.getString("product_name"),
+                        rs.getLong("warehouse_id"),
+                        rs.getString("warehouse_name"),
+                        rs.getString("lot_number"),
+                        rs.getDate("expiry_date").toLocalDate().toString(),
+                        rs.getInt("days_left"),
+                        rs.getDouble("quantity_on_hand"),
+                        Math.max(0.0, rs.getDouble("avg_daily_demand")),
+                        Math.max(0.0, rs.getDouble("unit_cost"))
+                )
+        );
+        return aiServiceClient.analyzeExpiryRisk(new AiDtos.FastApiExpiryRiskRequest(lots, horizon));
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.RebalancingResult suggestRebalancing(UserPrincipal actor) {
+        List<Long> scopedWh = warehouseScopeService.getRestrictedWarehouseIds(actor);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("since", Timestamp.from(Instant.now().minus(30, ChronoUnit.DAYS)));
+        String whClause = buildWarehouseClause("w.id", scopedWh, params);
+
+        List<AiDtos.WarehouseStockNode> nodes = jdbc.query(
+                "SELECT p.id AS product_id, p.sku, p.name AS product_name, w.id AS warehouse_id, w.name AS warehouse_name, " +
+                        "GREATEST(0, COALESCE(sb_agg.on_hand, 0) - COALESCE(sb_agg.reserved, 0)) AS available_qty, " +
+                        "p.min_stock_level, COALESCE(sm_agg.out_qty, 0) / 30.0 AS avg_daily_demand " +
+                        "FROM products p CROSS JOIN warehouses w " +
+                        "LEFT JOIN (SELECT product_id, warehouse_id, SUM(quantity_on_hand) AS on_hand, SUM(quantity_reserved) AS reserved " +
+                        "           FROM stock_balances GROUP BY product_id, warehouse_id) sb_agg " +
+                        "  ON sb_agg.product_id = p.id AND sb_agg.warehouse_id = w.id " +
+                        "LEFT JOIN (SELECT product_id, warehouse_id, SUM(ABS(quantity_delta)) AS out_qty " +
+                        "           FROM stock_movements WHERE movement_type IN ('OUTBOUND_ISSUE', 'TRANSFER_OUT') " +
+                        "           AND movement_at >= :since GROUP BY product_id, warehouse_id) sm_agg " +
+                        "  ON sm_agg.product_id = p.id AND sm_agg.warehouse_id = w.id " +
+                        "WHERE p.status = 'ACTIVE' AND w.status = 'ACTIVE' " + whClause +
+                        " AND (p.min_stock_level > 0 OR COALESCE(sb_agg.on_hand, 0) > 0) LIMIT 400",
+                params,
+                (rs, rowNum) -> new AiDtos.WarehouseStockNode(
+                        rs.getLong("product_id"),
+                        rs.getString("sku"),
+                        rs.getString("product_name"),
+                        rs.getLong("warehouse_id"),
+                        rs.getString("warehouse_name"),
+                        Math.max(0.0, rs.getDouble("available_qty")),
+                        Math.max(0.0, rs.getDouble("min_stock_level")),
+                        Math.max(0.0, rs.getDouble("avg_daily_demand"))
+                )
+        );
+        return aiServiceClient.suggestRebalancing(new AiDtos.FastApiRebalancingRequest(nodes, 21, 45));
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.SupplierScorecardResult evaluateSuppliers(UserPrincipal actor) {
+        List<Long> scopedWh = warehouseScopeService.getRestrictedWarehouseIds(actor);
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String whClause = buildWarehouseClause("po.warehouse_id", scopedWh, params);
+
+        List<Map<String, Object>> poRows = jdbc.queryForList(
+                "SELECT s.id AS supplier_id, s.code AS supplier_code, s.name AS supplier_name, " +
+                        "COUNT(DISTINCT po.id) AS total_orders, " +
+                        "SUM(CASE WHEN po.status IN ('RECEIVED', 'PARTIALLY_RECEIVED') THEN 1 ELSE 0 END) AS completed_orders, " +
+                        "SUM(CASE WHEN po.status = 'RECEIVED' AND (po.expected_date IS NULL OR DATE(gr_agg.first_received) <= po.expected_date) THEN 1 ELSE 0 END) AS on_time_orders, " +
+                        "COALESCE(SUM(poi_agg.ordered_qty), 0) AS ordered_qty, " +
+                        "COALESCE(SUM(poi_agg.received_qty), 0) AS received_qty " +
+                        "FROM suppliers s " +
+                        "LEFT JOIN purchase_orders po ON po.supplier_id = s.id AND po.status NOT IN ('CANCELLED', 'REJECTED', 'DRAFT') " + whClause +
+                        " LEFT JOIN (SELECT purchase_order_id, SUM(ordered_quantity) AS ordered_qty, SUM(received_quantity) AS received_qty " +
+                        "            FROM purchase_order_items GROUP BY purchase_order_id) poi_agg ON poi_agg.purchase_order_id = po.id " +
+                        "LEFT JOIN (SELECT purchase_order_id, MIN(confirmed_at) AS first_received " +
+                        "           FROM goods_receipts WHERE status = 'CONFIRMED' GROUP BY purchase_order_id) gr_agg ON gr_agg.purchase_order_id = po.id " +
+                        "WHERE s.status = 'ACTIVE' " +
+                        "GROUP BY s.id, s.code, s.name ORDER BY total_orders DESC LIMIT 50",
+                params
+        );
+
+        Map<Long, List<Double>> ltBySupplier = loadRawSupplierLeadTimes();
+        List<AiDtos.SupplierOrderMetricInput> inputs = new ArrayList<>();
+        for (Map<String, Object> r : poRows) {
+            long sid = ((Number) r.get("supplier_id")).longValue();
+            inputs.add(new AiDtos.SupplierOrderMetricInput(
+                    sid,
+                    String.valueOf(r.get("supplier_code")),
+                    String.valueOf(r.get("supplier_name")),
+                    ((Number) r.get("total_orders")).intValue(),
+                    ((Number) r.get("completed_orders")).intValue(),
+                    ((Number) r.get("on_time_orders")).intValue(),
+                    ((Number) r.get("ordered_qty")).doubleValue(),
+                    ((Number) r.get("received_qty")).doubleValue(),
+                    ltBySupplier.getOrDefault(sid, List.of()),
+                    0.0
+            ));
+        }
+        return aiServiceClient.evaluateSuppliers(new AiDtos.FastApiSupplierScorecardRequest(inputs));
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.AbcXyzResult computeAbcXyz(Long warehouseId, UserPrincipal actor) {
+        List<Long> scopedWh = resolveWarehouseFilter(warehouseId, actor);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("since", Timestamp.from(Instant.now().minus(90, ChronoUnit.DAYS)));
+        String smWh = buildWarehouseClause("sm.warehouse_id", scopedWh, params);
+        String sbWh = buildWarehouseClause("sb.warehouse_id", scopedWh, params);
+
+        List<Map<String, Object>> prodRows = jdbc.queryForList(
+                "SELECT p.id AS product_id, p.sku, p.name AS product_name, c.name AS category_name, " +
+                        "COALESCE(p.purchase_price, 0) AS unit_cost, " +
+                        "COALESCE(sm_agg.out_qty, 0) * 4.0 * COALESCE(p.purchase_price, 1) AS annual_val, " +
+                        "COALESCE(sb_agg.on_hand, 0) * COALESCE(p.purchase_price, 1) AS stock_val " +
+                        "FROM products p LEFT JOIN categories c ON c.id = p.category_id " +
+                        "LEFT JOIN (SELECT sm.product_id, SUM(ABS(sm.quantity_delta)) AS out_qty FROM stock_movements sm " +
+                        "           WHERE sm.movement_type IN ('OUTBOUND_ISSUE', 'TRANSFER_OUT') AND sm.movement_at >= :since " + smWh +
+                        "           GROUP BY sm.product_id) sm_agg ON sm_agg.product_id = p.id " +
+                        "LEFT JOIN (SELECT sb.product_id, SUM(sb.quantity_on_hand) AS on_hand FROM stock_balances sb " +
+                        "           WHERE 1=1 " + sbWh + " GROUP BY sb.product_id) sb_agg ON sb_agg.product_id = p.id " +
+                        "WHERE p.status = 'ACTIVE' LIMIT 200",
+                params
+        );
+
+        List<Map<String, Object>> dailyRows = jdbc.queryForList(
+                "SELECT sm.product_id, DATE(sm.movement_at) AS dt, SUM(ABS(sm.quantity_delta)) AS qty " +
+                        "FROM stock_movements sm " +
+                        "WHERE sm.movement_type IN ('OUTBOUND_ISSUE', 'TRANSFER_OUT') AND sm.movement_at >= :since " + smWh +
+                        " GROUP BY sm.product_id, DATE(sm.movement_at)",
+                params
+        );
+        Map<Long, List<Double>> demandsByProd = new HashMap<>();
+        for (Map<String, Object> r : dailyRows) {
+            long pid = ((Number) r.get("product_id")).longValue();
+            demandsByProd.computeIfAbsent(pid, k -> new ArrayList<>()).add(((Number) r.get("qty")).doubleValue());
+        }
+
+        List<AiDtos.AbcXyzSkuInput> inputs = new ArrayList<>();
+        for (Map<String, Object> r : prodRows) {
+            long pid = ((Number) r.get("product_id")).longValue();
+            inputs.add(new AiDtos.AbcXyzSkuInput(
+                    pid,
+                    String.valueOf(r.get("sku")),
+                    String.valueOf(r.get("product_name")),
+                    r.get("category_name") != null ? String.valueOf(r.get("category_name")) : null,
+                    ((Number) r.get("annual_val")).doubleValue(),
+                    ((Number) r.get("stock_val")).doubleValue(),
+                    demandsByProd.getOrDefault(pid, List.of())
+            ));
+        }
+        return aiServiceClient.computeAbcXyz(new AiDtos.FastApiAbcXyzRequest(inputs));
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.WhatIfResult simulateWhatIf(AiDtos.WhatIfSimulationRequest request, UserPrincipal actor) {
+        Long warehouseId = request != null ? request.warehouseId() : null;
+        double mult = (request != null && request.demandMultiplier() != null) ? request.demandMultiplier() : 1.3;
+        int ltDelta = (request != null && request.leadTimeDeltaDays() != null) ? request.leadTimeDeltaDays() : 5;
+        int horizon = (request != null && request.horizonDays() != null) ? request.horizonDays() : 30;
+
+        List<Long> scopedWh = resolveWarehouseFilter(warehouseId, actor);
+        Map<String, Double> incoming = loadIncomingPoQuantities(scopedWh);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("since", Timestamp.from(Instant.now().minus(30, ChronoUnit.DAYS)));
+        String whClause = buildWarehouseClause("w.id", scopedWh, params);
+
+        List<AiDtos.WhatIfSkuInput> items = jdbc.query(
+                "SELECT p.id AS product_id, p.sku, p.name AS product_name, COALESCE(p.purchase_price, 0) AS unit_cost, " +
+                        "w.id AS warehouse_id, w.name AS warehouse_name, " +
+                        "GREATEST(0, COALESCE(sb_agg.on_hand, 0) - COALESCE(sb_agg.reserved, 0)) AS available_qty, " +
+                        "COALESCE(sm_agg.out_qty, 0) / 30.0 AS avg_daily_demand " +
+                        "FROM products p CROSS JOIN warehouses w " +
+                        "LEFT JOIN (SELECT product_id, warehouse_id, SUM(quantity_on_hand) AS on_hand, SUM(quantity_reserved) AS reserved " +
+                        "           FROM stock_balances GROUP BY product_id, warehouse_id) sb_agg " +
+                        "  ON sb_agg.product_id = p.id AND sb_agg.warehouse_id = w.id " +
+                        "LEFT JOIN (SELECT product_id, warehouse_id, SUM(ABS(quantity_delta)) AS out_qty " +
+                        "           FROM stock_movements WHERE movement_type IN ('OUTBOUND_ISSUE', 'TRANSFER_OUT') " +
+                        "           AND movement_at >= :since GROUP BY product_id, warehouse_id) sm_agg " +
+                        "  ON sm_agg.product_id = p.id AND sm_agg.warehouse_id = w.id " +
+                        "WHERE p.status = 'ACTIVE' AND w.status = 'ACTIVE' " + whClause +
+                        " AND COALESCE(sm_agg.out_qty, 0) > 0 LIMIT 200",
+                params,
+                (rs, rowNum) -> {
+                    long pid = rs.getLong("product_id");
+                    long wid = rs.getLong("warehouse_id");
+                    return new AiDtos.WhatIfSkuInput(
+                            pid,
+                            rs.getString("sku"),
+                            rs.getString("product_name"),
+                            wid,
+                            rs.getString("warehouse_name"),
+                            Math.max(0.0, rs.getDouble("available_qty")),
+                            incoming.getOrDefault(pid + ":" + wid, 0.0),
+                            Math.max(0.0, rs.getDouble("avg_daily_demand")),
+                            5,
+                            Math.max(0.0, rs.getDouble("unit_cost"))
+                    );
+                }
+        );
+        return aiServiceClient.simulateWhatIf(new AiDtos.FastApiWhatIfRequest(mult, ltDelta, horizon, items));
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.ShrinkageAuditResult analyzeShrinkage(Long warehouseId, Integer lookbackDays, UserPrincipal actor) {
+        int days = (lookbackDays != null && lookbackDays > 0) ? Math.min(lookbackDays, 365) : 90;
+        List<Long> scopedWh = resolveWarehouseFilter(warehouseId, actor);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("since", Timestamp.from(Instant.now().minus(days, ChronoUnit.DAYS)));
+        String whClause = buildWarehouseClause("sm.warehouse_id", scopedWh, params);
+
+        List<AiDtos.ShrinkageEventInput> events = jdbc.query(
+                "SELECT sm.movement_type, sm.warehouse_id, w.name AS warehouse_name, sm.product_id, p.sku, p.name AS product_name, " +
+                        "sm.performed_by, sm.quantity_delta, COALESCE(sm.unit_cost, p.purchase_price, 0) AS unit_cost, " +
+                        "sm.reason, sm.movement_at " +
+                        "FROM stock_movements sm " +
+                        "JOIN products p ON p.id = sm.product_id " +
+                        "JOIN warehouses w ON w.id = sm.warehouse_id " +
+                        "WHERE sm.movement_type = 'ADJUSTMENT_OUT' AND sm.quantity_delta < 0 AND sm.movement_at >= :since " + whClause +
+                        " ORDER BY sm.movement_at DESC LIMIT 300",
+                params,
+                (rs, rowNum) -> new AiDtos.ShrinkageEventInput(
+                        "ADJUSTMENT",
+                        rs.getLong("warehouse_id"),
+                        rs.getString("warehouse_name"),
+                        rs.getLong("product_id"),
+                        rs.getString("sku"),
+                        rs.getString("product_name"),
+                        rs.getString("performed_by"),
+                        rs.getDouble("quantity_delta"),
+                        Math.max(0.0, rs.getDouble("unit_cost")),
+                        rs.getString("reason"),
+                        rs.getTimestamp("movement_at").toInstant().toString()
+                )
+        );
+        return aiServiceClient.analyzeShrinkage(new AiDtos.FastApiShrinkageAuditRequest(events));
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.ExecutiveBriefingResult generateBriefing(UserPrincipal actor) {
+        List<Long> scopedWh = warehouseScopeService.getRestrictedWarehouseIds(actor);
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String alertWh = buildWarehouseClause("warehouse_id", scopedWh, params);
+        String sbWh = buildWarehouseClause("sb.warehouse_id", scopedWh, params);
+        String poWh = buildWarehouseClause("po.warehouse_id", scopedWh, params);
+        String soWh = buildWarehouseClause("so.warehouse_id", scopedWh, params);
+
+        Long openAlerts = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_inventory_alerts WHERE status = 'OPEN'" + alertWh, params, Long.class);
+        Long criticalAlerts = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_inventory_alerts WHERE status = 'OPEN' AND severity IN ('CRITICAL','HIGH')" + alertWh, params, Long.class);
+        Long lowStock = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_inventory_alerts WHERE status = 'OPEN' AND alert_type IN ('LOW_STOCK','OUT_OF_STOCK')" + alertWh, params, Long.class);
+        Long expiringLots = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM stock_balances sb WHERE sb.quantity_on_hand > 0 AND sb.expiry_date IS NOT NULL AND DATEDIFF(sb.expiry_date, CURDATE()) <= 60" + sbWh, params, Long.class);
+        Long pendingPos = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM purchase_orders po WHERE po.status = 'PENDING'" + poWh, params, Long.class);
+        Long openSos = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sales_orders so WHERE so.status IN ('PENDING','APPROVED','PROCESSING')" + soWh, params, Long.class);
+
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        metrics.put("open_alerts", openAlerts != null ? openAlerts : 0L);
+        metrics.put("critical_alerts", criticalAlerts != null ? criticalAlerts : 0L);
+        metrics.put("low_stock_count", lowStock != null ? lowStock : 0L);
+        metrics.put("expiring_lots_count", expiringLots != null ? expiringLots : 0L);
+        metrics.put("pending_pos", pendingPos != null ? pendingPos : 0L);
+        metrics.put("open_sos", openSos != null ? openSos : 0L);
+
+        String scopeLabel = scopedWh.isEmpty() ? "Toàn hệ thống" : ("Phạm vi " + scopedWh.size() + " kho được phân công");
+        List<String> roles = actor.getRoleCodes() != null ? new ArrayList<>(actor.getRoleCodes()) : List.of();
+        return aiServiceClient.generateBriefing(new AiDtos.FastApiExecutiveBriefingRequest(
+                actor.getUsername(), roles, scopeLabel, metrics
+        ));
+    }
+
+    @Transactional(readOnly = true)
+    public AiDtos.ReceiptOcrResult parseReceiptDocument(AiDtos.ReceiptOcrVerifyRequest request, UserPrincipal actor) {
+        List<AiDtos.ExpectedPoLineInput> expectedLines = new ArrayList<>();
+        if (request != null && StringUtils.hasText(request.poNumber())) {
+            List<Long> scopedWh = warehouseScopeService.getRestrictedWarehouseIds(actor);
+            MapSqlParameterSource params = new MapSqlParameterSource()
+                    .addValue("poNumber", request.poNumber().trim());
+            String whClause = buildWarehouseClause("po.warehouse_id", scopedWh, params);
+            expectedLines = jdbc.query(
+                    "SELECT poi.product_id, p.sku, p.name AS product_name, " +
+                            "GREATEST(0, poi.ordered_quantity - poi.received_quantity) AS remaining_qty " +
+                            "FROM purchase_order_items poi " +
+                            "JOIN purchase_orders po ON po.id = poi.purchase_order_id " +
+                            "JOIN products p ON p.id = poi.product_id " +
+                            "WHERE po.po_number = :poNumber " + whClause,
+                    params,
+                    (rs, rowNum) -> new AiDtos.ExpectedPoLineInput(
+                            rs.getLong("product_id"),
+                            rs.getString("sku"),
+                            rs.getString("product_name"),
+                            rs.getDouble("remaining_qty")
+                    )
+            );
+        }
+        return aiServiceClient.parseReceiptDocument(new AiDtos.FastApiReceiptOcrRequest(
+                request != null ? request.imageBase64() : null,
+                (request != null && StringUtils.hasText(request.mimeType())) ? request.mimeType() : "image/jpeg",
+                request != null ? request.rawText() : null,
+                request != null ? request.poNumber() : null,
+                expectedLines
+        ));
+    }
+
+    private Map<Long, List<Double>> loadRawSupplierLeadTimes() {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT po.supplier_id, DATEDIFF(DATE(gr.confirmed_at), po.order_date) AS lt_days " +
+                        "FROM goods_receipts gr " +
+                        "JOIN purchase_orders po ON po.id = gr.purchase_order_id " +
+                        "WHERE gr.status = 'CONFIRMED' AND gr.confirmed_at IS NOT NULL",
+                new MapSqlParameterSource()
+        );
+        Map<Long, List<Double>> map = new HashMap<>();
+        for (Map<String, Object> r : rows) {
+            if (r.get("lt_days") == null) continue;
+            long sid = ((Number) r.get("supplier_id")).longValue();
+            double d = Math.max(1.0, ((Number) r.get("lt_days")).doubleValue());
+            map.computeIfAbsent(sid, k -> new ArrayList<>()).add(d);
+        }
+        return map;
+    }
+
+    private Map<Long, SupplierLeadTimeStats> loadSupplierLeadTimeStats() {
+        Map<Long, List<Double>> raw = loadRawSupplierLeadTimes();
+        Map<Long, SupplierLeadTimeStats> out = new HashMap<>();
+        for (Map.Entry<Long, List<Double>> e : raw.entrySet()) {
+            List<Double> vals = e.getValue();
+            if (vals.isEmpty()) continue;
+            double avg = vals.stream().mapToDouble(Double::doubleValue).average().orElse(5.0);
+            double var = vals.stream().mapToDouble(v -> (v - avg) * (v - avg)).average().orElse(0.0);
+            out.put(e.getKey(), new SupplierLeadTimeStats(avg, Math.sqrt(var)));
+        }
+        return out;
+    }
+
     private record SupplierInfo(Long supplierId, String supplierName) {}
+    private record SupplierLeadTimeStats(double avgDays, double stdDev) {}
 }

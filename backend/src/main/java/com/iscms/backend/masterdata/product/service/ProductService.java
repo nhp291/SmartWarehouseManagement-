@@ -3,6 +3,7 @@ package com.iscms.backend.masterdata.product.service;
 import com.iscms.backend.audit.event.AuditEvent;
 import com.iscms.backend.audit.event.AuditEventType;
 import com.iscms.backend.common.api.PageResponse;
+import com.iscms.backend.common.util.SearchCriteriaUtils;
 import com.iscms.backend.common.exception.ConflictException;
 import com.iscms.backend.common.exception.ResourceNotFoundException;
 import com.iscms.backend.masterdata.category.entity.Category;
@@ -56,10 +57,8 @@ public class ProductService {
         Specification<Product> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(keyword)) {
-                String p = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("sku")), p),
-                        cb.like(cb.lower(root.get("name")), p)
+                predicates.add(SearchCriteriaUtils.fulltext3OrPrefix(
+                        cb, keyword, root.get("sku"), root.get("name"), root.get("description")
                 ));
             }
             if (categoryId != null) {

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { History, Info } from 'lucide-react'
+import { FileScan, History, Info, Sliders, Sparkles } from 'lucide-react'
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
@@ -16,7 +17,10 @@ import { AiOverviewPanel } from '../components/AiOverviewPanel'
 import { AlertsPanel } from '../components/AlertsPanel'
 import { AssistantPanel } from '../components/AssistantPanel'
 import { ForecastPanel } from '../components/ForecastPanel'
+import { ReceiptOcrPanel } from '../components/ReceiptOcrPanel'
 import { ReorderPanel } from '../components/ReorderPanel'
+import { SupplyChainIntelligencePanel } from '../components/SupplyChainIntelligencePanel'
+import { WhatIfSimulatorPanel } from '../components/WhatIfSimulatorPanel'
 
 const selectClass =
   'h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30'
@@ -29,9 +33,17 @@ export function AiAnalyticsPage() {
   const canAssistant = hasPermission(PERMISSIONS.AI_ASSISTANT_ASK)
   const canHistory = canForecast || canReorder || canAnomaly
 
-  const [tab, setTab] = useState('overview')
+  const [searchParams] = useSearchParams()
+  const initialTab = searchParams.get('tab') || 'overview'
+  const initialSubTab = (searchParams.get('subtab') as 'expiry' | 'rebalancing' | 'suppliers' | 'abcxyz' | 'shrinkage' | null) ?? 'expiry'
+  const [tab, setTab] = useState(initialTab)
   const [historyType, setHistoryType] = useState('')
   const [historyPage, setHistoryPage] = useState(0)
+
+  useEffect(() => {
+    const paramTab = searchParams.get('tab')
+    if (paramTab) setTab(paramTab)
+  }, [searchParams])
 
   const canReadProducts = hasPermission(PERMISSIONS.PRODUCT_READ)
   const canReadWarehouses = hasPermission(PERMISSIONS.WAREHOUSE_READ)
@@ -126,6 +138,24 @@ export function AiAnalyticsPage() {
           {canReorder && <TabsTrigger value="reorder">Gợi ý nhập hàng</TabsTrigger>}
           {canAnomaly && <TabsTrigger value="anomalies">Cảnh báo tồn kho</TabsTrigger>}
           {canHistory && (
+            <TabsTrigger value="intelligence" className="gap-1.5">
+              <Sparkles className="size-3.5" />
+              Phân tích chuyên sâu
+            </TabsTrigger>
+          )}
+          {(canForecast || canReorder) && (
+            <TabsTrigger value="whatif" className="gap-1.5">
+              <Sliders className="size-3.5" />
+              Mô phỏng What-If
+            </TabsTrigger>
+          )}
+          {canAssistant && (
+            <TabsTrigger value="ocr" className="gap-1.5">
+              <FileScan className="size-3.5" />
+              OCR Phiếu nhập
+            </TabsTrigger>
+          )}
+          {canHistory && (
             <TabsTrigger value="history" className="gap-1.5">
               <History className="size-3.5" />
               Lịch sử AI
@@ -166,6 +196,27 @@ export function AiAnalyticsPage() {
         {canAnomaly && (
           <TabsContent value="anomalies">
             <AlertsPanel warehouses={warehousesQuery.data?.items ?? []} />
+          </TabsContent>
+        )}
+
+        {canHistory && (
+          <TabsContent value="intelligence">
+            <SupplyChainIntelligencePanel
+              warehouses={warehousesQuery.data?.items ?? []}
+              initialSubTab={initialSubTab}
+            />
+          </TabsContent>
+        )}
+
+        {(canForecast || canReorder) && (
+          <TabsContent value="whatif">
+            <WhatIfSimulatorPanel warehouses={warehousesQuery.data?.items ?? []} />
+          </TabsContent>
+        )}
+
+        {canAssistant && (
+          <TabsContent value="ocr">
+            <ReceiptOcrPanel />
           </TabsContent>
         )}
 

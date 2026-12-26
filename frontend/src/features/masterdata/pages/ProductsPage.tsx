@@ -31,6 +31,8 @@ import {
 } from '@/features/masterdata/api/masterdata.api'
 import { ProductFormDialog } from '@/features/masterdata/components/ProductFormDialog'
 import type { ProductFormValues } from '@/features/masterdata/schemas/masterdata.schemas'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -44,9 +46,9 @@ export function ProductsPage() {
   const canReadUnit = hasPermission(PERMISSIONS.UNIT_READ)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [categoryId, setCategoryId] = useState('')
   const [statusFilter, setStatusFilter] = useState<RecordStatus | ''>('')
-  const [page, setPage] = useState(0)
   const [sort, setSort] = useState<DataTableSort>({ field: 'id', direction: 'asc' })
 
   const [formOpen, setFormOpen] = useState(false)
@@ -57,17 +59,20 @@ export function ProductsPage() {
     nextStatus: RecordStatus
   } | null>(null)
 
-  const productsQuery = useQuery({
-    queryKey: ['products', { keyword, categoryId, statusFilter, page, sort }],
-    queryFn: () =>
-      listProductsApi({
-        keyword: keyword.trim() || undefined,
-        categoryId: categoryId ? Number(categoryId) : undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-        sort: `${sort.field},${sort.direction}`,
-      }),
+  const productsQuery = useInfiniteSearch({
+    queryKey: ['products', { keyword: debouncedKeyword.trim(), categoryId, statusFilter, sort }],
+    queryFn: ({ page, size, signal }) =>
+      listProductsApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          categoryId: categoryId ? Number(categoryId) : undefined,
+          status: statusFilter,
+          page,
+          size,
+          sort: `${sort.field},${sort.direction}`,
+        },
+        signal,
+      ),
   })
 
   const categoriesQuery = useQuery({
@@ -284,17 +289,15 @@ export function ProductsPage() {
 
       <DataTable
         columns={columns}
-        rows={productsQuery.data?.items ?? []}
+        rows={productsQuery.items}
         getRowId={(r) => r.id}
         isLoading={productsQuery.isLoading}
+        isFetching={productsQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void productsQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm mã SKU hoặc tên sản phẩm..."
         filterSlot={
           <>
@@ -303,10 +306,7 @@ export function ProductsPage() {
                 <Select
                   aria-label="Lọc theo danh mục"
                   value={categoryId}
-                  onChange={(e) => {
-                    setCategoryId(e.target.value)
-                    setPage(0)
-                  }}
+                  onChange={(e) => setCategoryId(e.target.value)}
                 >
                   <option value="">Tất cả danh mục</option>
                   {(categoriesQuery.data?.items ?? []).map((c) => (
@@ -321,10 +321,7 @@ export function ProductsPage() {
               <Select
                 aria-label="Lọc trạng thái"
                 value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as RecordStatus | '')
-                  setPage(0)
-                }}
+                onChange={(e) => setStatusFilter(e.target.value as RecordStatus | '')}
               >
                 <option value="">Tất cả trạng thái</option>
                 <option value="ACTIVE">ACTIVE</option>
@@ -334,15 +331,11 @@ export function ProductsPage() {
           </>
         }
         sort={sort}
-        onSortChange={(nextSort) => {
-          setSort(nextSort)
-          setPage(0)
-        }}
-        page={productsQuery.data?.page ?? page}
-        size={productsQuery.data?.size ?? 15}
-        totalElements={productsQuery.data?.totalElements ?? 0}
-        totalPages={productsQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        onSortChange={setSort}
+        totalElements={productsQuery.totalElements}
+        hasNextPage={productsQuery.hasNextPage}
+        isFetchingNextPage={productsQuery.isFetchingNextPage}
+        onLoadMore={() => void productsQuery.fetchNextPage()}
       />
 
       <ProductFormDialog

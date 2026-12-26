@@ -3,6 +3,7 @@ package com.iscms.backend.sales.order.service;
 import com.iscms.backend.audit.event.AuditEvent;
 import com.iscms.backend.audit.event.AuditEventType;
 import com.iscms.backend.common.api.PageResponse;
+import com.iscms.backend.common.util.SearchCriteriaUtils;
 import com.iscms.backend.common.event.WorkflowNotificationEvent;
 import com.iscms.backend.common.exception.BusinessException;
 import com.iscms.backend.common.exception.ConflictException;
@@ -73,8 +74,7 @@ public class SalesOrderService {
         Specification<SalesOrder> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(keyword)) {
-                String p = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.like(cb.lower(root.get("soNumber")), p));
+                predicates.add(SearchCriteriaUtils.fulltext1OrPrefix(cb, keyword, root.get("soNumber")));
             }
             if (customerId != null) {
                 predicates.add(cb.equal(root.get("customerId"), customerId));

@@ -85,6 +85,13 @@ public final class AiDtos {
             List<List<String>> rows
     ) {}
 
+    public record AssistantAction(
+            @JsonProperty("action_type") String actionType,
+            String label,
+            String route,
+            Map<String, Object> payload
+    ) {}
+
     public record AiMessageItem(
             Long id,
             Long conversationId,
@@ -95,6 +102,7 @@ public final class AiDtos {
             List<String> deniedScopes,
             List<String> suggestions,
             List<AssistantTableBlock> dataTables,
+            List<AssistantAction> proposedActions,
             Boolean llmUsed,
             String llmProvider,
             Instant createdAt
@@ -144,8 +152,13 @@ public final class AiDtos {
             @JsonProperty("product_name") String productName,
             @JsonProperty("warehouse_id") Long warehouseId,
             @JsonProperty("horizon_days") int horizonDays,
-            List<DailyDemandPoint> history
-    ) {}
+            List<DailyDemandPoint> history,
+            @JsonProperty("category_avg_daily_demand") Double categoryAvgDailyDemand
+    ) {
+        public FastApiForecastRequest(long productId, String sku, String productName, Long warehouseId, int horizonDays, List<DailyDemandPoint> history) {
+            this(productId, sku, productName, warehouseId, horizonDays, history, null);
+        }
+    }
 
     public record ForecastDayItem(
             @JsonProperty("day_index") int dayIndex,
@@ -199,7 +212,13 @@ public final class AiDtos {
             @JsonProperty("min_stock_level") double minStockLevel,
             @JsonProperty("safety_stock") Double safetyStock,
             @JsonProperty("lead_time_days") Integer leadTimeDays,
+            @JsonProperty("lead_time_std_dev") Double leadTimeStdDev,
             @JsonProperty("avg_daily_demand") double avgDailyDemand,
+            @JsonProperty("demand_std_dev") Double demandStdDev,
+            @JsonProperty("service_level") double serviceLevel,
+            @JsonProperty("unit_cost") Double unitCost,
+            @JsonProperty("min_order_qty") Double minOrderQty,
+            @JsonProperty("order_multiple") Double orderMultiple,
             @JsonProperty("forecast_demand") Double forecastDemand,
             @JsonProperty("preferred_supplier_id") Long preferredSupplierId,
             @JsonProperty("preferred_supplier_name") String preferredSupplierName
@@ -231,6 +250,8 @@ public final class AiDtos {
             @JsonProperty("suggested_supplier_id") Long suggestedSupplierId,
             @JsonProperty("suggested_supplier_name") String suggestedSupplierName,
             @JsonProperty("lead_time_days") int leadTimeDays,
+            @JsonProperty("safety_stock_method") String safetyStockMethod,
+            @JsonProperty("eoq_quantity") Double eoqQuantity,
             String rationale,
             @JsonProperty("generated_at") String generatedAt
     ) {}
@@ -343,6 +364,7 @@ public final class AiDtos {
             @JsonProperty("denied_scopes") List<String> deniedScopes,
             List<String> suggestions,
             @JsonProperty("data_tables") List<AssistantTableBlock> dataTables,
+            @JsonProperty("proposed_actions") List<AssistantAction> proposedActions,
             @JsonProperty("llm_used") Boolean llmUsed,
             @JsonProperty("llm_provider") String llmProvider,
             @JsonProperty("generated_at") String generatedAt,
@@ -351,8 +373,309 @@ public final class AiDtos {
     ) {
         public AssistantResult withConversation(Long id, String title) {
             return new AssistantResult(
-                    answer, intent, usedScopes, deniedScopes, suggestions, dataTables, llmUsed, llmProvider, generatedAt, id, title
+                    answer, intent, usedScopes, deniedScopes, suggestions, dataTables, proposedActions, llmUsed, llmProvider, generatedAt, id, title
             );
         }
     }
+
+    // --- New Supply Chain Intelligence & OCR DTOs ---
+
+    public record WhatIfSimulationRequest(
+            Long warehouseId,
+            Double demandMultiplier,
+            Integer leadTimeDeltaDays,
+            Integer horizonDays
+    ) {}
+
+    public record ReceiptOcrVerifyRequest(
+            String imageBase64,
+            String mimeType,
+            String rawText,
+            String poNumber
+    ) {}
+
+    public record ExpiringLotInput(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("warehouse_id") long warehouseId,
+            @JsonProperty("warehouse_name") String warehouseName,
+            @JsonProperty("lot_number") String lotNumber,
+            @JsonProperty("expiry_date") String expiryDate,
+            @JsonProperty("days_until_expiry") int daysUntilExpiry,
+            @JsonProperty("quantity_on_hand") double quantityOnHand,
+            @JsonProperty("avg_daily_demand") double avgDailyDemand,
+            @JsonProperty("unit_cost") double unitCost
+    ) {}
+
+    public record FastApiExpiryRiskRequest(
+            List<ExpiringLotInput> lots,
+            @JsonProperty("horizon_days") int horizonDays
+    ) {}
+
+    public record ExpiryRiskItem(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("warehouse_id") long warehouseId,
+            @JsonProperty("warehouse_name") String warehouseName,
+            @JsonProperty("lot_number") String lotNumber,
+            @JsonProperty("expiry_date") String expiryDate,
+            @JsonProperty("days_until_expiry") int daysUntilExpiry,
+            @JsonProperty("quantity_on_hand") double quantityOnHand,
+            @JsonProperty("expected_consumption") double expectedConsumption,
+            @JsonProperty("at_risk_quantity") double atRiskQuantity,
+            @JsonProperty("estimated_loss_value") double estimatedLossValue,
+            @JsonProperty("risk_level") String riskLevel,
+            @JsonProperty("recommended_action") String recommendedAction,
+            String rationale
+    ) {}
+
+    public record ExpiryRiskResult(
+            List<ExpiryRiskItem> items,
+            @JsonProperty("total_at_risk_quantity") double totalAtRiskQuantity,
+            @JsonProperty("total_estimated_loss_value") double totalEstimatedLossValue,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
+
+    public record WarehouseStockNode(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("warehouse_id") long warehouseId,
+            @JsonProperty("warehouse_name") String warehouseName,
+            @JsonProperty("available_quantity") double availableQuantity,
+            @JsonProperty("min_stock_level") double minStockLevel,
+            @JsonProperty("avg_daily_demand") double avgDailyDemand
+    ) {}
+
+    public record FastApiRebalancingRequest(
+            List<WarehouseStockNode> nodes,
+            @JsonProperty("target_cover_days") int targetCoverDays,
+            @JsonProperty("excess_cover_days") int excessCoverDays
+    ) {}
+
+    public record RebalancingSuggestion(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("source_warehouse_id") long sourceWarehouseId,
+            @JsonProperty("source_warehouse_name") String sourceWarehouseName,
+            @JsonProperty("target_warehouse_id") long targetWarehouseId,
+            @JsonProperty("target_warehouse_name") String targetWarehouseName,
+            @JsonProperty("source_available") double sourceAvailable,
+            @JsonProperty("target_available") double targetAvailable,
+            @JsonProperty("suggested_transfer_qty") double suggestedTransferQty,
+            String priority,
+            String rationale
+    ) {}
+
+    public record RebalancingResult(
+            List<RebalancingSuggestion> suggestions,
+            @JsonProperty("total_units_rebalanced") double totalUnitsRebalanced,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
+
+    public record SupplierOrderMetricInput(
+            @JsonProperty("supplier_id") long supplierId,
+            @JsonProperty("supplier_code") String supplierCode,
+            @JsonProperty("supplier_name") String supplierName,
+            @JsonProperty("total_orders") int totalOrders,
+            @JsonProperty("completed_orders") int completedOrders,
+            @JsonProperty("on_time_orders") int onTimeOrders,
+            @JsonProperty("total_ordered_qty") double totalOrderedQty,
+            @JsonProperty("total_received_qty") double totalReceivedQty,
+            @JsonProperty("lead_times_days") List<Double> leadTimesDays,
+            @JsonProperty("price_variance_pct") double priceVariancePct
+    ) {}
+
+    public record FastApiSupplierScorecardRequest(List<SupplierOrderMetricInput> suppliers) {}
+
+    public record SupplierScorecardItem(
+            @JsonProperty("supplier_id") long supplierId,
+            @JsonProperty("supplier_code") String supplierCode,
+            @JsonProperty("supplier_name") String supplierName,
+            @JsonProperty("total_orders") int totalOrders,
+            @JsonProperty("otif_rate_pct") double otifRatePct,
+            @JsonProperty("fill_rate_pct") double fillRatePct,
+            @JsonProperty("predicted_lead_time_days") double predictedLeadTimeDays,
+            @JsonProperty("lead_time_std_dev") double leadTimeStdDev,
+            @JsonProperty("price_stability_score") double priceStabilityScore,
+            @JsonProperty("composite_score") double compositeScore,
+            String tier,
+            String recommendation
+    ) {}
+
+    public record SupplierScorecardResult(
+            List<SupplierScorecardItem> suppliers,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
+
+    public record AbcXyzSkuInput(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("category_name") String categoryName,
+            @JsonProperty("annual_consumption_value") double annualConsumptionValue,
+            @JsonProperty("current_stock_value") double currentStockValue,
+            @JsonProperty("daily_demands") List<Double> dailyDemands
+    ) {}
+
+    public record FastApiAbcXyzRequest(List<AbcXyzSkuInput> items) {}
+
+    public record AbcXyzItem(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("category_name") String categoryName,
+            @JsonProperty("annual_value") double annualValue,
+            @JsonProperty("value_share_pct") double valueSharePct,
+            @JsonProperty("cumulative_share_pct") double cumulativeSharePct,
+            @JsonProperty("demand_cv") double demandCv,
+            @JsonProperty("abc_class") String abcClass,
+            @JsonProperty("xyz_class") String xyzClass,
+            String segment,
+            @JsonProperty("recommended_service_level") double recommendedServiceLevel,
+            @JsonProperty("cycle_count_frequency") String cycleCountFrequency,
+            @JsonProperty("policy_note") String policyNote
+    ) {}
+
+    public record AbcXyzResult(
+            List<AbcXyzItem> items,
+            @JsonProperty("segment_counts") Map<String, Integer> segmentCounts,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
+
+    public record WhatIfSkuInput(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("warehouse_id") long warehouseId,
+            @JsonProperty("warehouse_name") String warehouseName,
+            @JsonProperty("available_quantity") double availableQuantity,
+            @JsonProperty("incoming_quantity") double incomingQuantity,
+            @JsonProperty("avg_daily_demand") double avgDailyDemand,
+            @JsonProperty("lead_time_days") int leadTimeDays,
+            @JsonProperty("unit_cost") double unitCost
+    ) {}
+
+    public record FastApiWhatIfRequest(
+            @JsonProperty("demand_multiplier") double demandMultiplier,
+            @JsonProperty("lead_time_delta_days") int leadTimeDeltaDays,
+            @JsonProperty("horizon_days") int horizonDays,
+            List<WhatIfSkuInput> items
+    ) {}
+
+    public record WhatIfSkuImpact(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("warehouse_id") long warehouseId,
+            @JsonProperty("warehouse_name") String warehouseName,
+            @JsonProperty("baseline_days_of_supply") Double baselineDaysOfSupply,
+            @JsonProperty("simulated_days_of_supply") Double simulatedDaysOfSupply,
+            @JsonProperty("will_stockout") boolean willStockout,
+            @JsonProperty("additional_order_qty") double additionalOrderQty,
+            @JsonProperty("estimated_budget_impact") double estimatedBudgetImpact,
+            @JsonProperty("risk_level") String riskLevel
+    ) {}
+
+    public record WhatIfResult(
+            @JsonProperty("demand_multiplier") double demandMultiplier,
+            @JsonProperty("lead_time_delta_days") int leadTimeDeltaDays,
+            @JsonProperty("horizon_days") int horizonDays,
+            @JsonProperty("at_risk_sku_count") int atRiskSkuCount,
+            @JsonProperty("total_additional_units") double totalAdditionalUnits,
+            @JsonProperty("total_budget_impact") double totalBudgetImpact,
+            List<WhatIfSkuImpact> impacts,
+            String summary,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
+
+    public record ShrinkageEventInput(
+            @JsonProperty("event_type") String eventType,
+            @JsonProperty("warehouse_id") long warehouseId,
+            @JsonProperty("warehouse_name") String warehouseName,
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("actor_username") String actorUsername,
+            @JsonProperty("variance_quantity") double varianceQuantity,
+            @JsonProperty("unit_cost") double unitCost,
+            String reason,
+            @JsonProperty("occurred_at") String occurredAt
+    ) {}
+
+    public record FastApiShrinkageAuditRequest(List<ShrinkageEventInput> events) {}
+
+    public record ShrinkagePatternFinding(
+            @JsonProperty("pattern_type") String patternType,
+            String severity,
+            @JsonProperty("warehouse_id") Long warehouseId,
+            @JsonProperty("warehouse_name") String warehouseName,
+            String sku,
+            @JsonProperty("actor_username") String actorUsername,
+            @JsonProperty("occurrence_count") int occurrenceCount,
+            @JsonProperty("total_loss_quantity") double totalLossQuantity,
+            @JsonProperty("estimated_loss_value") double estimatedLossValue,
+            String description,
+            String recommendation
+    ) {}
+
+    public record ShrinkageAuditResult(
+            List<ShrinkagePatternFinding> findings,
+            @JsonProperty("total_loss_value") double totalLossValue,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
+
+    public record FastApiExecutiveBriefingRequest(
+            String username,
+            List<String> roles,
+            @JsonProperty("warehouse_scope_label") String warehouseScopeLabel,
+            Map<String, Object> metrics
+    ) {}
+
+    public record ExecutiveBriefingResult(
+            String headline,
+            String summary,
+            @JsonProperty("priority_bullets") List<String> priorityBullets,
+            @JsonProperty("llm_used") boolean llmUsed,
+            @JsonProperty("llm_provider") String llmProvider,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
+
+    public record ExpectedPoLineInput(
+            @JsonProperty("product_id") long productId,
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("remaining_quantity") double remainingQuantity
+    ) {}
+
+    public record FastApiReceiptOcrRequest(
+            @JsonProperty("image_base64") String imageBase64,
+            @JsonProperty("mime_type") String mimeType,
+            @JsonProperty("raw_text") String rawText,
+            @JsonProperty("po_number") String poNumber,
+            @JsonProperty("expected_lines") List<ExpectedPoLineInput> expectedLines
+    ) {}
+
+    public record ExtractedReceiptLine(
+            String sku,
+            @JsonProperty("product_name") String productName,
+            @JsonProperty("extracted_quantity") double extractedQuantity,
+            @JsonProperty("lot_number") String lotNumber,
+            @JsonProperty("expiry_date") String expiryDate,
+            @JsonProperty("expected_quantity") Double expectedQuantity,
+            @JsonProperty("matched_product_id") Long matchedProductId,
+            @JsonProperty("match_status") String matchStatus
+    ) {}
+
+    public record ReceiptOcrResult(
+            @JsonProperty("po_number") String poNumber,
+            List<ExtractedReceiptLine> lines,
+            @JsonProperty("discrepancy_count") int discrepancyCount,
+            @JsonProperty("extraction_method") String extractionMethod,
+            String notes,
+            @JsonProperty("generated_at") String generatedAt
+    ) {}
 }

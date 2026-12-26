@@ -49,8 +49,12 @@ export interface UpdateUserPayload {
   phone?: string
 }
 
-export async function listUsersApi(params: ListUsersParams): Promise<PageResponse<UserItem>> {
+export async function listUsersApi(
+  params: ListUsersParams,
+  signal?: AbortSignal,
+): Promise<PageResponse<UserItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<UserItem>>>('/users', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       status: params.status || undefined,

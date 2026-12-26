@@ -108,14 +108,18 @@ export interface CreateGoodsIssuePayload {
   }>
 }
 
-export async function listSalesOrdersApi(params: {
-  keyword?: string
-  warehouseId?: number
-  status?: SalesOrderStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<SalesOrderItem>> {
+export async function listSalesOrdersApi(
+  params: {
+    keyword?: string
+    warehouseId?: number
+    status?: SalesOrderStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<SalesOrderItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<SalesOrderItem>>>('/sales', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       warehouseId: params.warehouseId || undefined,
@@ -173,14 +177,18 @@ export async function deleteSalesOrderApi(id: number): Promise<void> {
   await apiClient.delete(`/sales/${id}`)
 }
 
-export async function listGoodsIssuesApi(params: {
-  keyword?: string
-  warehouseId?: number
-  status?: GoodsIssueStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<GoodsIssueItem>> {
+export async function listGoodsIssuesApi(
+  params: {
+    keyword?: string
+    warehouseId?: number
+    status?: GoodsIssueStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<GoodsIssueItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<GoodsIssueItem>>>('/issues', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       warehouseId: params.warehouseId || undefined,

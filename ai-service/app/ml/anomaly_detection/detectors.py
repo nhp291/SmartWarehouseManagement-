@@ -111,45 +111,81 @@ def detect_slow_moving_anomalies(req: AnomalyRequest, detected_at: str) -> list[
     return findings
 
 
+def _extract_hour(ts: str) -> float:
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return float(dt.hour)
+    except ValueError:
+        return 12.0
+
+
 def detect_movement_outliers(req: AnomalyRequest, detected_at: str) -> list[AnomalyFinding]:
+    """
+    Detect abnormal stock movements using per-(product_id, movement_type) normalized
+    multi-dimensional IsolationForest (abs_qty, qty_ratio, hour_of_day) so high-volume
+    wholesale SKUs don't mask or trigger false positives on low-volume SKUs.
+    """
     findings: list[AnomalyFinding] = []
     if len(req.movements) < 5:
         return findings
 
     df = pd.DataFrame([m.model_dump() for m in req.movements])
     df["abs_qty"] = df["quantity"].abs().astype(float)
-    values = df[["abs_qty"]].to_numpy()
-    mean_val = float(np.mean(values))
-    std_val = float(np.std(values))
+    df["hour"] = [_extract_hour(m.movement_at) for m in req.movements]
+    df["orig_idx"] = np.arange(len(req.movements))
 
-    iso = IsolationForest(contamination=0.15, random_state=42)
-    preds = iso.fit_predict(values)
+    # Group by (product_id, movement_type) when group has >= 5 records; otherwise fall back to movement_type
+    grouped = df.groupby(["product_id", "movement_type"], sort=False)
+    fallback_indices: list[int] = []
 
-    for idx, pred in enumerate(preds):
-        row = req.movements[idx]
-        qty = abs(float(row.quantity))
+    def _run_group(sub: pd.DataFrame) -> None:
+        qtys = sub["abs_qty"].to_numpy(dtype=float)
+        mean_val = float(np.mean(qtys))
+        std_val = float(np.std(qtys))
+        safe_mean = max(mean_val, 1e-6)
+        ratios = qtys / safe_mean
+        hours = sub["hour"].to_numpy(dtype=float) / 24.0
+        features = np.column_stack([qtys, ratios, hours])
+
+        iso = IsolationForest(contamination=0.15, random_state=42)
+        preds = iso.fit_predict(features)
+
         threshold = mean_val + max(std_val, 1.0)
-        if pred == -1 and qty > threshold:
-            severity = "HIGH" if qty > mean_val + 2.0 * max(std_val, 1.0) else "MEDIUM"
-            findings.append(
-                AnomalyFinding(
-                    anomaly_type="ABNORMAL_MOVEMENT",
-                    severity=severity,
-                    product_id=row.product_id,
-                    sku=row.sku,
-                    product_name=row.product_name,
-                    warehouse_id=row.warehouse_id,
-                    warehouse_name=row.warehouse_name,
-                    metric_value=round(qty, 3),
-                    expected_value=round(mean_val, 2),
-                    description=(
-                        f"Giao dịch {row.movement_type} có số lượng đột biến ({qty}) so với mức trung bình "
-                        f"lịch sử ({round(mean_val, 2)}) tại thời điểm {row.movement_at}."
-                    ),
-                    recommendation="Đối chiếu chứng từ nhập/xuất hoặc kiểm tra sai sót nhập liệu số lượng.",
-                    detected_at=detected_at,
+        for local_i, pred in enumerate(preds):
+            orig_i = int(sub.iloc[local_i]["orig_idx"])
+            row = req.movements[orig_i]
+            qty = abs(float(row.quantity))
+            if pred == -1 and qty > threshold:
+                severity = "HIGH" if qty > mean_val + 2.0 * max(std_val, 1.0) else "MEDIUM"
+                findings.append(
+                    AnomalyFinding(
+                        anomaly_type="ABNORMAL_MOVEMENT",
+                        severity=severity,
+                        product_id=row.product_id,
+                        sku=row.sku,
+                        product_name=row.product_name,
+                        warehouse_id=row.warehouse_id,
+                        warehouse_name=row.warehouse_name,
+                        metric_value=round(qty, 3),
+                        expected_value=round(mean_val, 2),
+                        description=(
+                            f"Giao dịch {row.movement_type} của {row.sku} có số lượng đột biến ({qty}) "
+                            f"so với trung bình nhóm ({round(mean_val, 2)}, gấp {round(qty / safe_mean, 1)}x) lúc {row.movement_at}."
+                        ),
+                        recommendation="Đối chiếu chứng từ nhập/xuất hoặc kiểm tra sai sót nhập liệu số lượng.",
+                        detected_at=detected_at,
+                    )
                 )
-            )
+
+    for _, sub in grouped:
+        if len(sub) >= 5:
+            _run_group(sub)
+        else:
+            fallback_indices.extend(sub["orig_idx"].tolist())
+
+    if len(fallback_indices) >= 5:
+        _run_group(df.iloc[fallback_indices])
+
     return findings
 
 

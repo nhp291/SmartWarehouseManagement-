@@ -15,7 +15,13 @@ class ReorderCandidateInput(BaseModel):
     min_stock_level: float = Field(ge=0)
     safety_stock: float | None = Field(default=None, ge=0)
     lead_time_days: int | None = Field(default=5, ge=1, le=180)
+    lead_time_std_dev: float | None = Field(default=None, ge=0)
     avg_daily_demand: float = Field(ge=0)
+    demand_std_dev: float | None = Field(default=None, ge=0)
+    service_level: float = Field(default=0.95, ge=0.5, le=0.999)
+    unit_cost: float | None = Field(default=None, ge=0)
+    min_order_qty: float | None = Field(default=None, ge=0)
+    order_multiple: float | None = Field(default=None, ge=1)
     forecast_demand: float | None = Field(default=None, ge=0)
     preferred_supplier_id: int | None = None
     preferred_supplier_name: str | None = None
@@ -47,6 +53,8 @@ class ReorderRecommendationItem(BaseModel):
     suggested_supplier_id: int | None = None
     suggested_supplier_name: str | None = None
     lead_time_days: int = 5
+    safety_stock_method: str = "DYNAMIC_STATISTICAL"
+    eoq_quantity: float | None = None
     rationale: str
     generated_at: str
 

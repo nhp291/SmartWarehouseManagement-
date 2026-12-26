@@ -6,6 +6,7 @@ import {
   Clock,
   PackageMinus,
   PackagePlus,
+  Sparkles,
   TrendingUp,
 } from 'lucide-react'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -16,7 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatDateTime, formatNumber } from '@/design-system/tokens'
 import { normalizeApiError } from '@/lib/axios'
-import { fetchAiOverviewApi } from '../api/ai.api'
+import { fetchAiOverviewApi, fetchExecutiveBriefingApi } from '../api/ai.api'
 
 interface AiOverviewPanelProps {
   onNavigateTab: (tab: string) => void
@@ -34,6 +35,12 @@ export function AiOverviewPanel({
   const overviewQuery = useQuery({
     queryKey: ['ai', 'overview'],
     queryFn: fetchAiOverviewApi,
+  })
+
+  const briefingQuery = useQuery({
+    queryKey: ['ai', 'briefing'],
+    queryFn: fetchExecutiveBriefingApi,
+    staleTime: 60_000,
   })
 
   if (overviewQuery.isLoading) {
@@ -57,6 +64,29 @@ export function AiOverviewPanel({
 
   return (
     <div className="space-y-4">
+      {briefingQuery.data && (
+        <Card className="border-primary/25 bg-gradient-to-r from-primary/5 via-background to-indigo-500/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-bold text-primary">
+              <Sparkles className="size-4" />
+              {briefingQuery.data.headline}
+            </CardTitle>
+            <CardDescription className="text-xs text-foreground/90">
+              {briefingQuery.data.summary.replace(/\*\*/g, '')}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <ul className="space-y-1 text-xs text-muted-foreground">
+              {briefingQuery.data.priority_bullets.map((b, i) => (
+                <li key={i} className="flex items-start gap-1.5">
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
+                  <span>{b.replace(/\*\*/g, '')}</span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="relative pt-0">
           <div className="h-1 w-full bg-gradient-to-r from-destructive to-warning" />

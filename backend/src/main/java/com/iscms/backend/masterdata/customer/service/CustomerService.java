@@ -3,6 +3,7 @@ package com.iscms.backend.masterdata.customer.service;
 import com.iscms.backend.audit.event.AuditEvent;
 import com.iscms.backend.audit.event.AuditEventType;
 import com.iscms.backend.common.api.PageResponse;
+import com.iscms.backend.common.util.SearchCriteriaUtils;
 import com.iscms.backend.common.exception.ConflictException;
 import com.iscms.backend.common.exception.ResourceNotFoundException;
 import com.iscms.backend.masterdata.common.CustomerUsageChecker;
@@ -44,11 +45,8 @@ public class CustomerService {
         Specification<Customer> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(keyword)) {
-                String p = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("code")), p),
-                        cb.like(cb.lower(root.get("name")), p),
-                        cb.like(cb.lower(root.get("email")), p)
+                predicates.add(SearchCriteriaUtils.fulltext4OrPrefix(
+                        cb, keyword, root.get("code"), root.get("name"), root.get("email"), root.get("phone")
                 ));
             }
             if (status != null) {

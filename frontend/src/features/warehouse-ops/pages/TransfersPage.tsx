@@ -54,6 +54,8 @@ import {
   type StockTransferStatus,
 } from '@/features/warehouse-ops/api/warehouseOps.api'
 import { listWarehousesApi } from '@/features/warehouses/api/warehouses.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -113,8 +115,8 @@ export function TransfersPage() {
   const canCancel = hasPermission(PERMISSIONS.TRANSFER_CANCEL)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<StockTransferStatus | ''>('')
-  const [page, setPage] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [receiveTarget, setReceiveTarget] = useState<StockTransferItem | null>(null)
   const [rejectTarget, setRejectTarget] = useState<StockTransferItem | null>(null)
@@ -124,15 +126,18 @@ export function TransfersPage() {
     trf: StockTransferItem
   } | null>(null)
 
-  const transfersQuery = useQuery({
-    queryKey: ['transfers', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listTransfersApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const transfersQuery = useInfiniteSearch({
+    queryKey: ['transfers', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listTransfersApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const warehousesQuery = useQuery({
@@ -370,27 +375,22 @@ export function TransfersPage() {
 
       <DataTable
         columns={columns}
-        rows={transfersQuery.data?.items ?? []}
+        rows={transfersQuery.items}
         getRowId={(r) => r.id}
         isLoading={transfersQuery.isLoading}
+        isFetching={transfersQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void transfersQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm số phiếu điều chuyển..."
         filterSlot={
           <div className="w-48">
             <Select
               aria-label="Lọc trạng thái điều chuyển"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as StockTransferStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as StockTransferStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="DRAFT">DRAFT</option>
@@ -404,11 +404,10 @@ export function TransfersPage() {
             </Select>
           </div>
         }
-        page={transfersQuery.data?.page ?? page}
-        size={transfersQuery.data?.size ?? 15}
-        totalElements={transfersQuery.data?.totalElements ?? 0}
-        totalPages={transfersQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={transfersQuery.totalElements}
+        hasNextPage={transfersQuery.hasNextPage}
+        isFetchingNextPage={transfersQuery.isFetchingNextPage}
+        onLoadMore={() => void transfersQuery.fetchNextPage()}
       />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

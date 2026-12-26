@@ -55,8 +55,10 @@ export interface CustomerSalesOrderSummary {
 export async function listPartnersApi(
   resource: 'suppliers' | 'customers',
   params: { keyword?: string; status?: RecordStatus | ''; page: number; size: number },
+  signal?: AbortSignal,
 ): Promise<PageResponse<PartnerItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<PartnerItem>>>(`/${resource}`, {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       status: params.status || undefined,

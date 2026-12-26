@@ -123,14 +123,18 @@ export interface CreateGoodsReceiptPayload {
   }>
 }
 
-export async function listPurchaseOrdersApi(params: {
-  keyword?: string
-  warehouseId?: number
-  status?: PurchaseOrderStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<PurchaseOrderItem>> {
+export async function listPurchaseOrdersApi(
+  params: {
+    keyword?: string
+    warehouseId?: number
+    status?: PurchaseOrderStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<PurchaseOrderItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<PurchaseOrderItem>>>('/purchases', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       warehouseId: params.warehouseId || undefined,
@@ -195,14 +199,18 @@ export async function fetchPurchaseOrderHistoryApi(
   return res.data.data
 }
 
-export async function listGoodsReceiptsApi(params: {
-  keyword?: string
-  warehouseId?: number
-  status?: GoodsReceiptStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<GoodsReceiptItem>> {
+export async function listGoodsReceiptsApi(
+  params: {
+    keyword?: string
+    warehouseId?: number
+    status?: GoodsReceiptStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<GoodsReceiptItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<GoodsReceiptItem>>>('/receipts', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       warehouseId: params.warehouseId || undefined,

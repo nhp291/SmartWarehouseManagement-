@@ -43,6 +43,8 @@ import {
   type StockAdjustmentStatus,
 } from '@/features/warehouse-ops/api/warehouseOps.api'
 import { listWarehousesApi } from '@/features/warehouses/api/warehouses.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -76,8 +78,8 @@ export function AdjustmentsPage() {
   const canConfirm = hasPermission(PERMISSIONS.ADJUSTMENT_CONFIRM)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<StockAdjustmentStatus | ''>('')
-  const [page, setPage] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [rejectTarget, setRejectTarget] = useState<StockAdjustmentItem | null>(null)
   const [rejectReason, setRejectReason] = useState('')
@@ -86,15 +88,18 @@ export function AdjustmentsPage() {
     adj: StockAdjustmentItem
   } | null>(null)
 
-  const adjustmentsQuery = useQuery({
-    queryKey: ['adjustments', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listAdjustmentsApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const adjustmentsQuery = useInfiniteSearch({
+    queryKey: ['adjustments', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listAdjustmentsApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const warehousesQuery = useQuery({
@@ -285,27 +290,22 @@ export function AdjustmentsPage() {
 
       <DataTable
         columns={columns}
-        rows={adjustmentsQuery.data?.items ?? []}
+        rows={adjustmentsQuery.items}
         getRowId={(r) => r.id}
         isLoading={adjustmentsQuery.isLoading}
+        isFetching={adjustmentsQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void adjustmentsQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm số phiếu điều chỉnh..."
         filterSlot={
           <div className="w-44">
             <Select
               aria-label="Lọc trạng thái điều chỉnh"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as StockAdjustmentStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as StockAdjustmentStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="DRAFT">DRAFT</option>
@@ -317,11 +317,10 @@ export function AdjustmentsPage() {
             </Select>
           </div>
         }
-        page={adjustmentsQuery.data?.page ?? page}
-        size={adjustmentsQuery.data?.size ?? 15}
-        totalElements={adjustmentsQuery.data?.totalElements ?? 0}
-        totalPages={adjustmentsQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={adjustmentsQuery.totalElements}
+        hasNextPage={adjustmentsQuery.hasNextPage}
+        isFetchingNextPage={adjustmentsQuery.isFetchingNextPage}
+        onLoadMore={() => void adjustmentsQuery.fetchNextPage()}
       />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

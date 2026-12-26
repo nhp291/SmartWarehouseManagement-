@@ -1,6 +1,5 @@
 # ISCMS — Intelligent Supply Chain & Smart Warehouse Management System
 
-> Đồ án môn **Công nghệ phần mềm — Đại học Sư phạm Kỹ thuật TP.HCM (HCMUTE)**  
 > Hệ thống Quản lý Chuỗi cung ứng & Kho thông minh tích hợp AI dự báo nhu cầu, gợi ý nhập hàng, phát hiện bất thường và trợ lý phân tích dữ liệu theo phân quyền RBAC.
 
 ---

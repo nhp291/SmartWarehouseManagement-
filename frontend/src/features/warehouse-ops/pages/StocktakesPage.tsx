@@ -45,6 +45,8 @@ import {
   type StocktakeStatus,
 } from '@/features/warehouse-ops/api/warehouseOps.api'
 import { listWarehousesApi } from '@/features/warehouses/api/warehouses.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -78,8 +80,8 @@ export function StocktakesPage() {
   const canCreateAdj = hasPermission(PERMISSIONS.ADJUSTMENT_CREATE)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<StocktakeStatus | ''>('')
-  const [page, setPage] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [countTarget, setCountTarget] = useState<StocktakeItem | null>(null)
   const [confirmAction, setConfirmAction] = useState<{
@@ -87,15 +89,18 @@ export function StocktakesPage() {
     st: StocktakeItem
   } | null>(null)
 
-  const stocktakesQuery = useQuery({
-    queryKey: ['stocktakes', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listStocktakesApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const stocktakesQuery = useInfiniteSearch({
+    queryKey: ['stocktakes', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listStocktakesApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const warehousesQuery = useQuery({
@@ -315,27 +320,22 @@ export function StocktakesPage() {
 
       <DataTable
         columns={columns}
-        rows={stocktakesQuery.data?.items ?? []}
+        rows={stocktakesQuery.items}
         getRowId={(r) => r.id}
         isLoading={stocktakesQuery.isLoading}
+        isFetching={stocktakesQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void stocktakesQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm mã kiểm kê..."
         filterSlot={
           <div className="w-44">
             <Select
               aria-label="Lọc trạng thái kiểm kê"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as StocktakeStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as StocktakeStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="DRAFT">DRAFT</option>
@@ -345,11 +345,10 @@ export function StocktakesPage() {
             </Select>
           </div>
         }
-        page={stocktakesQuery.data?.page ?? page}
-        size={stocktakesQuery.data?.size ?? 15}
-        totalElements={stocktakesQuery.data?.totalElements ?? 0}
-        totalPages={stocktakesQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={stocktakesQuery.totalElements}
+        hasNextPage={stocktakesQuery.hasNextPage}
+        isFetchingNextPage={stocktakesQuery.isFetchingNextPage}
+        onLoadMore={() => void stocktakesQuery.fetchNextPage()}
       />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

@@ -63,6 +63,53 @@ def _forecast_ses(train: np.ndarray, horizon: int, alpha: float) -> np.ndarray:
     return np.full(horizon, max(0.0, level), dtype=float)
 
 
+def _forecast_holt_linear(train: np.ndarray, horizon: int, alpha: float = 0.4, beta: float = 0.15) -> np.ndarray:
+    """Double exponential smoothing (Holt's damped linear trend) for trending demand."""
+    level = float(train[0])
+    trend = float(train[1] - train[0]) if len(train) > 1 else 0.0
+    phi = 0.85  # damping factor prevents runaway extrapolation
+    for v in train[1:]:
+        prev_level = level
+        level = alpha * float(v) + (1.0 - alpha) * (level + phi * trend)
+        trend = beta * (level - prev_level) + (1.0 - beta) * phi * trend
+    preds = np.empty(horizon, dtype=float)
+    phi_sum = 0.0
+    for h in range(horizon):
+        phi_sum += phi ** (h + 1)
+        preds[h] = max(0.0, level + phi_sum * trend)
+    return preds
+
+
+def _forecast_croston_sba(train: np.ndarray, horizon: int, alpha: float = 0.2) -> np.ndarray:
+    """Syntetos-Boylan Approximation (Croston SBA) for intermittent / sparse demand."""
+    nz_indices = np.flatnonzero(train > 1e-6)
+    if len(nz_indices) == 0:
+        return np.zeros(horizon, dtype=float)
+    z = float(train[nz_indices[0]])  # demand size
+    p = max(1.0, float(nz_indices[0] + 1))  # inter-demand interval
+    prev_idx = int(nz_indices[0])
+    for idx in nz_indices[1:]:
+        interval = float(idx - prev_idx)
+        z = alpha * float(train[idx]) + (1.0 - alpha) * z
+        p = alpha * interval + (1.0 - alpha) * p
+        prev_idx = int(idx)
+    rate = (1.0 - alpha / 2.0) * (z / max(p, 1.0))
+    return np.full(horizon, max(0.0, rate), dtype=float)
+
+
+def _forecast_weekly_seasonal(train: np.ndarray, horizon: int) -> np.ndarray:
+    """Day-of-week seasonal mean blended with recent 7-day level."""
+    n = len(train)
+    overall = float(np.mean(train[-min(14, n):]))
+    dow_means = np.full(7, overall, dtype=float)
+    for d in range(7):
+        vals = train[d::7]
+        if len(vals) > 0:
+            dow_means[d] = 0.7 * float(np.mean(vals)) + 0.3 * overall
+    preds = np.array([max(0.0, dow_means[(n + h) % 7]) for h in range(horizon)], dtype=float)
+    return preds
+
+
 def _forecast_ridge_trend(train: np.ndarray, horizon: int) -> np.ndarray:
     n = len(train)
     t = np.arange(n, dtype=float)
@@ -113,13 +160,18 @@ def select_best_model_and_forecast(
     train = y[:-holdout]
     test = y[-holdout:]
 
+    zero_ratio = float(np.mean(train <= 1e-6))
     candidates: dict[str, callable] = {
         "moving_average_baseline": lambda tr, h: _forecast_moving_average(tr, h, window=7),
         "weighted_moving_average": lambda tr, h: _forecast_weighted_ma(tr, h, window=7),
         "exponential_smoothing_0.35": lambda tr, h: _forecast_ses(tr, h, alpha=0.35),
         "exponential_smoothing_0.55": lambda tr, h: _forecast_ses(tr, h, alpha=0.55),
+        "holt_damped_trend": _forecast_holt_linear,
     }
+    if zero_ratio >= 0.30:
+        candidates["croston_sba_intermittent"] = _forecast_croston_sba
     if len(train) >= 14:
+        candidates["weekly_seasonal_profile"] = _forecast_weekly_seasonal
         candidates["ridge_trend_seasonal"] = _forecast_ridge_trend
 
     baseline_pred = candidates["moving_average_baseline"](train, holdout)

@@ -47,3 +47,6 @@ ai-service/__pycache__/
 
 # Docker / Local data
 docker/mysql-data/
+
+# Local documentation
+docs/

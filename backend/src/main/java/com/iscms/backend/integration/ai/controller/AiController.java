@@ -151,4 +151,83 @@ public class AiController {
     ) {
         return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.listHistory(type, actor, pageable)));
     }
+
+    @GetMapping("/expiry-risk")
+    @PreAuthorize("hasAnyAuthority('AI_ANOMALY_READ', 'AI_FORECAST_READ')")
+    @Operation(summary = "AI Expiry Risk & FEFO Optimization", description = "Predicts expiring lot quantities at risk of spoilage based on outbound velocity.")
+    public ResponseEntity<ApiResponse<AiDtos.ExpiryRiskResult>> expiryRisk(
+            @RequestParam(required = false) Long warehouseId,
+            @RequestParam(required = false, defaultValue = "60") Integer horizonDays,
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.analyzeExpiryRisk(warehouseId, horizonDays, actor)));
+    }
+
+    @GetMapping("/rebalancing")
+    @PreAuthorize("hasAnyAuthority('AI_REORDER_READ', 'AI_ANOMALY_READ')")
+    @Operation(summary = "Inter-Warehouse Stock Rebalancing", description = "Matches overstocked warehouses with low-stock warehouses for internal transfers.")
+    public ResponseEntity<ApiResponse<AiDtos.RebalancingResult>> rebalancing(
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.suggestRebalancing(actor)));
+    }
+
+    @GetMapping("/supplier-scorecard")
+    @PreAuthorize("hasAnyAuthority('AI_REORDER_READ', 'PURCHASE_READ')")
+    @Operation(summary = "Supplier Scorecard & Lead-Time AI", description = "Scores active suppliers on OTIF, fill rate, and lead-time consistency.")
+    public ResponseEntity<ApiResponse<AiDtos.SupplierScorecardResult>> supplierScorecard(
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.evaluateSuppliers(actor)));
+    }
+
+    @GetMapping("/abc-xyz")
+    @PreAuthorize("hasAnyAuthority('AI_FORECAST_READ', 'AI_REORDER_READ', 'AI_ANOMALY_READ')")
+    @Operation(summary = "ABC-XYZ Inventory Segmentation", description = "Classifies SKUs by Pareto value and demand CV with cycle-count frequency.")
+    public ResponseEntity<ApiResponse<AiDtos.AbcXyzResult>> abcXyz(
+            @RequestParam(required = false) Long warehouseId,
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.computeAbcXyz(warehouseId, actor)));
+    }
+
+    @PostMapping("/what-if")
+    @PreAuthorize("hasAnyAuthority('AI_FORECAST_READ', 'AI_REORDER_READ')")
+    @Operation(summary = "Supply Chain What-If Simulator", description = "Simulates demand surges and lead-time delays to estimate stockout risk and budget impact.")
+    public ResponseEntity<ApiResponse<AiDtos.WhatIfResult>> whatIf(
+            @RequestBody(required = false) AiDtos.WhatIfSimulationRequest request,
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.simulateWhatIf(request, actor)));
+    }
+
+    @GetMapping("/shrinkage-audit")
+    @PreAuthorize("hasAuthority('AI_ANOMALY_READ')")
+    @Operation(summary = "Audit & Shrinkage Intelligence", description = "Detects recurring negative adjustments and shrinkage patterns across warehouses and SKUs.")
+    public ResponseEntity<ApiResponse<AiDtos.ShrinkageAuditResult>> shrinkageAudit(
+            @RequestParam(required = false) Long warehouseId,
+            @RequestParam(required = false, defaultValue = "90") Integer lookbackDays,
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.analyzeShrinkage(warehouseId, lookbackDays, actor)));
+    }
+
+    @GetMapping("/briefing")
+    @PreAuthorize("hasAnyAuthority('AI_FORECAST_READ', 'AI_REORDER_READ', 'AI_ANOMALY_READ', 'AI_ASSISTANT_ASK')")
+    @Operation(summary = "Role-Based Executive Briefing", description = "Generates a concise daily operational briefing tailored to caller role and warehouse scope.")
+    public ResponseEntity<ApiResponse<AiDtos.ExecutiveBriefingResult>> briefing(
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.generateBriefing(actor)));
+    }
+
+    @PostMapping("/ocr-receipt")
+    @PreAuthorize("hasAnyAuthority('RECEIPT_CREATE', 'AI_ASSISTANT_ASK')")
+    @Operation(summary = "AI OCR Receipt Verification", description = "Extracts SKU, quantity, lot, and expiry from delivery documents and reconciles against PO.")
+    public ResponseEntity<ApiResponse<AiDtos.ReceiptOcrResult>> ocrReceipt(
+            @RequestBody AiDtos.ReceiptOcrVerifyRequest request,
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(aiAnalyticsService.parseReceiptDocument(request, actor)));
+    }
 }

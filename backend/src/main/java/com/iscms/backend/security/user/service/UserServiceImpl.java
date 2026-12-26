@@ -3,6 +3,7 @@ package com.iscms.backend.security.user.service;
 import com.iscms.backend.audit.event.AuditEvent;
 import com.iscms.backend.audit.event.AuditEventType;
 import com.iscms.backend.common.api.PageResponse;
+import com.iscms.backend.common.util.SearchCriteriaUtils;
 import com.iscms.backend.common.exception.BusinessException;
 import com.iscms.backend.common.exception.ConflictException;
 import com.iscms.backend.common.exception.ResourceNotFoundException;
@@ -66,11 +67,8 @@ public class UserServiceImpl implements UserService {
         Specification<User> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(keyword)) {
-                String pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("username")), pattern),
-                        cb.like(cb.lower(root.get("email")), pattern),
-                        cb.like(cb.lower(root.get("fullName")), pattern)
+                predicates.add(SearchCriteriaUtils.fulltext3OrPrefix(
+                        cb, keyword, root.get("username"), root.get("fullName"), root.get("email")
                 ));
             }
             if (status != null) {

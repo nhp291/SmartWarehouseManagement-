@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Loader2, Pencil, Plus, Ruler, Trash2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -39,6 +39,8 @@ import {
   type CategoryFormValues,
   type UnitFormValues,
 } from '@/features/masterdata/schemas/masterdata.schemas'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -52,9 +54,9 @@ export function CategoriesPage() {
 
   const [tab, setTab] = useState<'categories' | 'units'>('categories')
   const [catKeyword, setCatKeyword] = useState('')
-  const [catPage, setCatPage] = useState(0)
+  const debouncedCatKeyword = useDebouncedValue(catKeyword, 250)
   const [unitKeyword, setUnitKeyword] = useState('')
-  const [unitPage, setUnitPage] = useState(0)
+  const debouncedUnitKeyword = useDebouncedValue(unitKeyword, 250)
 
   const [catDialogOpen, setCatDialogOpen] = useState(false)
   const [editingCat, setEditingCat] = useState<CategoryItem | null>(null)
@@ -64,14 +66,16 @@ export function CategoriesPage() {
   const [editingUnit, setEditingUnit] = useState<UnitItem | null>(null)
   const [deleteUnit, setDeleteUnit] = useState<UnitItem | null>(null)
 
-  const categoriesQuery = useQuery({
-    queryKey: ['categories', { catKeyword, catPage }],
-    queryFn: () => listCategoriesApi({ keyword: catKeyword.trim() || undefined, page: catPage, size: 15 }),
+  const categoriesQuery = useInfiniteSearch({
+    queryKey: ['categories', { keyword: debouncedCatKeyword.trim() }],
+    queryFn: ({ page, size, signal }) =>
+      listCategoriesApi({ keyword: debouncedCatKeyword.trim() || undefined, page, size }, signal),
   })
 
-  const unitsQuery = useQuery({
-    queryKey: ['units', { unitKeyword, unitPage }],
-    queryFn: () => listUnitsApi({ keyword: unitKeyword.trim() || undefined, page: unitPage, size: 15 }),
+  const unitsQuery = useInfiniteSearch({
+    queryKey: ['units', { keyword: debouncedUnitKeyword.trim() }],
+    queryFn: ({ page, size, signal }) =>
+      listUnitsApi({ keyword: debouncedUnitKeyword.trim() || undefined, page, size }, signal),
     enabled: canReadUnit,
   })
 
@@ -350,44 +354,38 @@ export function CategoriesPage() {
       {tab === 'categories' ? (
         <DataTable
           columns={categoryColumns}
-          rows={categoriesQuery.data?.items ?? []}
+          rows={categoriesQuery.items}
           getRowId={(r) => r.id}
           isLoading={categoriesQuery.isLoading}
+          isFetching={categoriesQuery.isFetching}
           errorMessage={activeError?.message}
           errorCode={activeError?.code}
           onRetry={() => void categoriesQuery.refetch()}
           searchValue={catKeyword}
-          onSearchChange={(val) => {
-            setCatKeyword(val)
-            setCatPage(0)
-          }}
+          onSearchChange={setCatKeyword}
           searchPlaceholder="Tìm mã hoặc tên danh mục..."
-          page={categoriesQuery.data?.page ?? catPage}
-          size={categoriesQuery.data?.size ?? 15}
-          totalElements={categoriesQuery.data?.totalElements ?? 0}
-          totalPages={categoriesQuery.data?.totalPages ?? 1}
-          onPageChange={setCatPage}
+          totalElements={categoriesQuery.totalElements}
+          hasNextPage={categoriesQuery.hasNextPage}
+          isFetchingNextPage={categoriesQuery.isFetchingNextPage}
+          onLoadMore={() => void categoriesQuery.fetchNextPage()}
         />
       ) : (
         <DataTable
           columns={unitColumns}
-          rows={unitsQuery.data?.items ?? []}
+          rows={unitsQuery.items}
           getRowId={(r) => r.id}
           isLoading={unitsQuery.isLoading}
+          isFetching={unitsQuery.isFetching}
           errorMessage={activeError?.message}
           errorCode={activeError?.code}
           onRetry={() => void unitsQuery.refetch()}
           searchValue={unitKeyword}
-          onSearchChange={(val) => {
-            setUnitKeyword(val)
-            setUnitPage(0)
-          }}
+          onSearchChange={setUnitKeyword}
           searchPlaceholder="Tìm mã hoặc tên đơn vị..."
-          page={unitsQuery.data?.page ?? unitPage}
-          size={unitsQuery.data?.size ?? 15}
-          totalElements={unitsQuery.data?.totalElements ?? 0}
-          totalPages={unitsQuery.data?.totalPages ?? 1}
-          onPageChange={setUnitPage}
+          totalElements={unitsQuery.totalElements}
+          hasNextPage={unitsQuery.hasNextPage}
+          isFetchingNextPage={unitsQuery.isFetchingNextPage}
+          onLoadMore={() => void unitsQuery.fetchNextPage()}
         />
       )}
 

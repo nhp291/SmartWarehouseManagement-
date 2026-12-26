@@ -43,6 +43,8 @@ import {
   updateUserStatusApi,
   type UserItem,
 } from '@/features/users/api/users.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { apiClient, normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -59,9 +61,9 @@ export function UsersPage() {
   const currentUser = useAuthStore((s) => s.user)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<UserStatus | ''>('')
   const [roleFilter, setRoleFilter] = useState('')
-  const [page, setPage] = useState(0)
   const [sort, setSort] = useState<DataTableSort>({ field: 'id', direction: 'asc' })
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -85,17 +87,20 @@ export function UsersPage() {
 
   const availableRoles = rolesQuery.data ?? [...SYSTEM_ROLES]
 
-  const usersQuery = useQuery({
-    queryKey: ['users', { keyword, statusFilter, roleFilter, page, sort }],
-    queryFn: () =>
-      listUsersApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        roleCode: roleFilter || undefined,
-        page,
-        size: 15,
-        sort: `${sort.field},${sort.direction}`,
-      }),
+  const usersQuery = useInfiniteSearch({
+    queryKey: ['users', { keyword: debouncedKeyword.trim(), statusFilter, roleFilter, sort }],
+    queryFn: ({ page, size, signal }) =>
+      listUsersApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          roleCode: roleFilter || undefined,
+          page,
+          size,
+          sort: `${sort.field},${sort.direction}`,
+        },
+        signal,
+      ),
   })
 
   const createMutation = useMutation({
@@ -297,17 +302,15 @@ export function UsersPage() {
 
       <DataTable
         columns={columns}
-        rows={usersQuery.data?.items ?? []}
+        rows={usersQuery.items}
         getRowId={(r) => r.id}
         isLoading={usersQuery.isLoading}
+        isFetching={usersQuery.isFetching}
         errorMessage={errorObj?.message}
         errorCode={errorObj?.code}
         onRetry={() => void usersQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm username, email, họ tên..."
         filterSlot={
           <>
@@ -315,10 +318,7 @@ export function UsersPage() {
               <Select
                 aria-label="Lọc trạng thái"
                 value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as UserStatus | '')
-                  setPage(0)
-                }}
+                onChange={(e) => setStatusFilter(e.target.value as UserStatus | '')}
               >
                 <option value="">Tất cả trạng thái</option>
                 <option value="ACTIVE">ACTIVE</option>
@@ -330,10 +330,7 @@ export function UsersPage() {
               <Select
                 aria-label="Lọc vai trò"
                 value={roleFilter}
-                onChange={(e) => {
-                  setRoleFilter(e.target.value)
-                  setPage(0)
-                }}
+                onChange={(e) => setRoleFilter(e.target.value)}
               >
                 <option value="">Tất cả vai trò</option>
                 {availableRoles.map((code) => (
@@ -346,15 +343,11 @@ export function UsersPage() {
           </>
         }
         sort={sort}
-        onSortChange={(nextSort) => {
-          setSort(nextSort)
-          setPage(0)
-        }}
-        page={usersQuery.data?.page ?? page}
-        size={usersQuery.data?.size ?? 15}
-        totalElements={usersQuery.data?.totalElements ?? 0}
-        totalPages={usersQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        onSortChange={setSort}
+        totalElements={usersQuery.totalElements}
+        hasNextPage={usersQuery.hasNextPage}
+        isFetchingNextPage={usersQuery.isFetchingNextPage}
+        onLoadMore={() => void usersQuery.fetchNextPage()}
         emptyTitle="Chưa có người dùng phù hợp"
         emptyDescription="Thử xóa bộ lọc tìm kiếm hoặc tạo tài khoản mới."
       />

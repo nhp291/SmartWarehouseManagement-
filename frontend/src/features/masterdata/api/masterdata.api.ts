@@ -59,15 +59,19 @@ export interface CreateProductPayload {
 
 export type UpdateProductPayload = Omit<CreateProductPayload, 'sku'>
 
-export async function listProductsApi(params: {
-  keyword?: string
-  categoryId?: number
-  status?: RecordStatus | ''
-  page: number
-  size: number
-  sort?: string
-}): Promise<PageResponse<ProductItem>> {
+export async function listProductsApi(
+  params: {
+    keyword?: string
+    categoryId?: number
+    status?: RecordStatus | ''
+    page: number
+    size: number
+    sort?: string
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<ProductItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<ProductItem>>>('/products', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       categoryId: params.categoryId || undefined,
@@ -107,13 +111,17 @@ export async function deleteProductApi(id: number): Promise<void> {
   await apiClient.delete(`/products/${id}`)
 }
 
-export async function listCategoriesApi(params: {
-  keyword?: string
-  status?: RecordStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<CategoryItem>> {
+export async function listCategoriesApi(
+  params: {
+    keyword?: string
+    status?: RecordStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<CategoryItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<CategoryItem>>>('/categories', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       status: params.status || undefined,
@@ -145,12 +153,16 @@ export async function deleteCategoryApi(id: number): Promise<void> {
   await apiClient.delete(`/categories/${id}`)
 }
 
-export async function listUnitsApi(params: {
-  keyword?: string
-  page: number
-  size: number
-}): Promise<PageResponse<UnitItem>> {
+export async function listUnitsApi(
+  params: {
+    keyword?: string
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<UnitItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<UnitItem>>>('/units', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       page: params.page,

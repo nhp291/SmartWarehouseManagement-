@@ -24,6 +24,7 @@ class ForecastRequest(BaseModel):
     warehouse_id: int | None = None
     horizon_days: int = Field(default=7, ge=1, le=90)
     history: list[DailyDemandPoint] = Field(default_factory=list)
+    category_avg_daily_demand: float | None = Field(default=None, ge=0)
 
 
 class ForecastDayItem(BaseModel):

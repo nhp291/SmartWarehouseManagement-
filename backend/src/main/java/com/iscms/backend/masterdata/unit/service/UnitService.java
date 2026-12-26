@@ -3,6 +3,7 @@ package com.iscms.backend.masterdata.unit.service;
 import com.iscms.backend.audit.event.AuditEvent;
 import com.iscms.backend.audit.event.AuditEventType;
 import com.iscms.backend.common.api.PageResponse;
+import com.iscms.backend.common.util.SearchCriteriaUtils;
 import com.iscms.backend.common.exception.ConflictException;
 import com.iscms.backend.common.exception.ResourceNotFoundException;
 import com.iscms.backend.masterdata.product.repository.ProductRepository;
@@ -42,11 +43,7 @@ public class UnitService {
         Specification<Unit> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(keyword)) {
-                String p = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("code")), p),
-                        cb.like(cb.lower(root.get("name")), p)
-                ));
+                predicates.add(SearchCriteriaUtils.fulltext2OrPrefix(cb, keyword, root.get("code"), root.get("name")));
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };

@@ -35,6 +35,8 @@ import {
   type GoodsReceiptStatus,
   type PurchaseOrderItem,
 } from '@/features/purchase/api/purchase.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -81,8 +83,8 @@ export function GoodsReceiptsPage() {
   const canCancel = hasPermission(PERMISSIONS.RECEIPT_CANCEL)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<GoodsReceiptStatus | ''>('')
-  const [page, setPage] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [detailGr, setDetailGr] = useState<GoodsReceiptItem | null>(null)
   const [confirmAction, setConfirmAction] = useState<{
@@ -90,15 +92,18 @@ export function GoodsReceiptsPage() {
     gr: GoodsReceiptItem
   } | null>(null)
 
-  const receiptsQuery = useQuery({
-    queryKey: ['receipts', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listGoodsReceiptsApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const receiptsQuery = useInfiniteSearch({
+    queryKey: ['receipts', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listGoodsReceiptsApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const openPosQuery = useQuery({
@@ -303,27 +308,22 @@ export function GoodsReceiptsPage() {
 
       <DataTable
         columns={columns}
-        rows={receiptsQuery.data?.items ?? []}
+        rows={receiptsQuery.items}
         getRowId={(r) => r.id}
         isLoading={receiptsQuery.isLoading}
+        isFetching={receiptsQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void receiptsQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm mã phiếu nhập..."
         filterSlot={
           <div className="w-44">
             <Select
               aria-label="Lọc trạng thái phiếu nhập"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as GoodsReceiptStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as GoodsReceiptStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="DRAFT">DRAFT</option>
@@ -333,11 +333,10 @@ export function GoodsReceiptsPage() {
             </Select>
           </div>
         }
-        page={receiptsQuery.data?.page ?? page}
-        size={receiptsQuery.data?.size ?? 15}
-        totalElements={receiptsQuery.data?.totalElements ?? 0}
-        totalPages={receiptsQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={receiptsQuery.totalElements}
+        hasNextPage={receiptsQuery.hasNextPage}
+        isFetchingNextPage={receiptsQuery.isFetchingNextPage}
+        onLoadMore={() => void receiptsQuery.fetchNextPage()}
       />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

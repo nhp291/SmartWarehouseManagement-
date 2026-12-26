@@ -45,6 +45,38 @@ public class AiServiceClient {
         return postForObject("/internal/v1/chat", request, AiDtos.AssistantResult.class);
     }
 
+    public AiDtos.ExpiryRiskResult analyzeExpiryRisk(AiDtos.FastApiExpiryRiskRequest request) {
+        return postForObject("/internal/v1/expiry-risk", request, AiDtos.ExpiryRiskResult.class);
+    }
+
+    public AiDtos.RebalancingResult suggestRebalancing(AiDtos.FastApiRebalancingRequest request) {
+        return postForObject("/internal/v1/rebalancing", request, AiDtos.RebalancingResult.class);
+    }
+
+    public AiDtos.SupplierScorecardResult evaluateSuppliers(AiDtos.FastApiSupplierScorecardRequest request) {
+        return postForObject("/internal/v1/supplier-scorecard", request, AiDtos.SupplierScorecardResult.class);
+    }
+
+    public AiDtos.AbcXyzResult computeAbcXyz(AiDtos.FastApiAbcXyzRequest request) {
+        return postForObject("/internal/v1/abc-xyz", request, AiDtos.AbcXyzResult.class);
+    }
+
+    public AiDtos.WhatIfResult simulateWhatIf(AiDtos.FastApiWhatIfRequest request) {
+        return postForObject("/internal/v1/what-if", request, AiDtos.WhatIfResult.class);
+    }
+
+    public AiDtos.ShrinkageAuditResult analyzeShrinkage(AiDtos.FastApiShrinkageAuditRequest request) {
+        return postForObject("/internal/v1/shrinkage-audit", request, AiDtos.ShrinkageAuditResult.class);
+    }
+
+    public AiDtos.ExecutiveBriefingResult generateBriefing(AiDtos.FastApiExecutiveBriefingRequest request) {
+        return postForObject("/internal/v1/briefing", request, AiDtos.ExecutiveBriefingResult.class);
+    }
+
+    public AiDtos.ReceiptOcrResult parseReceiptDocument(AiDtos.FastApiReceiptOcrRequest request) {
+        return postForObject("/internal/v1/ocr-receipt", request, AiDtos.ReceiptOcrResult.class);
+    }
+
     private <T> T postForObject(String path, Object body, Class<T> responseType) {
         try {
             T result = aiServiceRestClient.post()

@@ -39,6 +39,8 @@ import {
   PartnerFormDialog,
   type PartnerFormValues,
 } from '@/features/partners/components/PartnerFormDialog'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -51,8 +53,8 @@ export function CustomersPage() {
   const canViewSo = hasPermission(PERMISSIONS.SALES_READ)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<RecordStatus | ''>('')
-  const [page, setPage] = useState(0)
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<PartnerItem | null>(null)
@@ -63,15 +65,19 @@ export function CustomersPage() {
   } | null>(null)
   const [historyCustomer, setHistoryCustomer] = useState<PartnerItem | null>(null)
 
-  const customersQuery = useQuery({
-    queryKey: ['customers', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listPartnersApi('customers', {
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const customersQuery = useInfiniteSearch({
+    queryKey: ['customers', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listPartnersApi(
+        'customers',
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const soHistoryQuery = useQuery({
@@ -241,27 +247,22 @@ export function CustomersPage() {
 
       <DataTable
         columns={columns}
-        rows={customersQuery.data?.items ?? []}
+        rows={customersQuery.items}
         getRowId={(r) => r.id}
         isLoading={customersQuery.isLoading}
+        isFetching={customersQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void customersQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm mã, tên, email khách hàng..."
         filterSlot={
           <div className="w-40">
             <Select
               aria-label="Lọc trạng thái"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as RecordStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as RecordStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="ACTIVE">ACTIVE</option>
@@ -269,11 +270,10 @@ export function CustomersPage() {
             </Select>
           </div>
         }
-        page={customersQuery.data?.page ?? page}
-        size={customersQuery.data?.size ?? 15}
-        totalElements={customersQuery.data?.totalElements ?? 0}
-        totalPages={customersQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={customersQuery.totalElements}
+        hasNextPage={customersQuery.hasNextPage}
+        isFetchingNextPage={customersQuery.isFetchingNextPage}
+        onLoadMore={() => void customersQuery.fetchNextPage()}
       />
 
       <PartnerFormDialog
