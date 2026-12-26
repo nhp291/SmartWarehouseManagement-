@@ -22,6 +22,38 @@ def compute_forecast(req: ForecastRequest) -> ForecastResponse:
 
     if not req.history:
         start = date.today() + timedelta(days=1)
+        cat_avg = safe_float(req.category_avg_daily_demand) if req.category_avg_daily_demand else 0.0
+        if cat_avg > 0:
+            margin = round(cat_avg * 0.35, 3)
+            daily_cold = [
+                ForecastDayItem(
+                    day_index=i + 1,
+                    forecast_date=(start + timedelta(days=i)).isoformat(),
+                    predicted_quantity=round(cat_avg, 3),
+                    lower_bound=round(max(0.0, cat_avg - margin), 3),
+                    upper_bound=round(cat_avg + margin, 3),
+                )
+                for i in range(horizon)
+            ]
+            total_cold = round(cat_avg * horizon, 3)
+            return ForecastResponse(
+                product_id=req.product_id,
+                sku=req.sku,
+                product_name=req.product_name,
+                warehouse_id=req.warehouse_id,
+                horizon_days=horizon,
+                predicted_total_demand=total_cold,
+                daily_average_demand=round(cat_avg, 3),
+                confidence_score=0.42,
+                method="category-cold-start",
+                data_quality="COLD_START",
+                warning="Sản phẩm chưa có lịch sử xuất kho; dự báo tạm ước tính từ nhu cầu trung bình cùng danh mục (Cold-Start).",
+                generated_at=now_iso,
+                evaluation_metrics=None,
+                history_series=[],
+                daily_forecast=daily_cold,
+            )
+
         daily_zero = [
             ForecastDayItem(
                 day_index=i + 1,

@@ -1318,3 +1318,59 @@ JOIN roles r ON rp.role_id = r.id
 JOIN permissions p ON rp.permission_id = p.id
 WHERE r.code = 'MANAGER'
   AND p.code IN ('PURCHASE_CREATE', 'PURCHASE_SUBMIT');
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V13__search_fulltext_and_prefix_indexes.sql
+-- ----------------------------------------------------------------------------
+ALTER TABLE products
+    ADD FULLTEXT INDEX ft_products_search (sku, name, description) WITH PARSER ngram;
+
+ALTER TABLE suppliers
+    ADD FULLTEXT INDEX ft_suppliers_search (code, name, email, phone) WITH PARSER ngram;
+
+ALTER TABLE customers
+    ADD FULLTEXT INDEX ft_customers_search (code, name, email, phone) WITH PARSER ngram;
+
+ALTER TABLE warehouses
+    ADD FULLTEXT INDEX ft_warehouses_search (code, name, address) WITH PARSER ngram;
+
+ALTER TABLE users
+    ADD FULLTEXT INDEX ft_users_search (username, full_name, email) WITH PARSER ngram;
+
+CREATE INDEX idx_categories_name ON categories (name);
+CREATE INDEX idx_units_name ON units (name);
+CREATE INDEX idx_suppliers_name ON suppliers (name);
+CREATE INDEX idx_customers_name ON customers (name);
+CREATE INDEX idx_warehouses_name ON warehouses (name);
+CREATE INDEX idx_users_full_name ON users (full_name);
+CREATE INDEX idx_audit_logs_actor_username ON audit_logs (actor_username);
+
+-- ----------------------------------------------------------------------------
+-- Source: backend/src/main/resources/db/migration/V14__fulltext_ngram_document_numbers.sql
+-- ----------------------------------------------------------------------------
+ALTER TABLE purchase_orders
+    ADD FULLTEXT INDEX ft_po_number (po_number) WITH PARSER ngram;
+
+ALTER TABLE goods_receipts
+    ADD FULLTEXT INDEX ft_gr_number (receipt_number) WITH PARSER ngram;
+
+ALTER TABLE sales_orders
+    ADD FULLTEXT INDEX ft_so_number (so_number) WITH PARSER ngram;
+
+ALTER TABLE goods_issues
+    ADD FULLTEXT INDEX ft_gi_number (issue_number) WITH PARSER ngram;
+
+ALTER TABLE stocktakes
+    ADD FULLTEXT INDEX ft_st_number (stocktake_number) WITH PARSER ngram;
+
+ALTER TABLE stock_adjustments
+    ADD FULLTEXT INDEX ft_adj_number (adjustment_number) WITH PARSER ngram;
+
+ALTER TABLE stock_transfers
+    ADD FULLTEXT INDEX ft_tr_number (transfer_number) WITH PARSER ngram;
+
+ALTER TABLE categories
+    ADD FULLTEXT INDEX ft_categories_search (code, name) WITH PARSER ngram;
+
+ALTER TABLE units
+    ADD FULLTEXT INDEX ft_units_search (code, name) WITH PARSER ngram;

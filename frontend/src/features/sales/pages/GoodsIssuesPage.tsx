@@ -36,6 +36,8 @@ import {
   type GoodsIssueStatus,
   type SalesOrderItem,
 } from '@/features/sales/api/sales.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -71,8 +73,8 @@ export function GoodsIssuesPage() {
   const canCancel = hasPermission(PERMISSIONS.ISSUE_CANCEL)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<GoodsIssueStatus | ''>('')
-  const [page, setPage] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [detailGi, setDetailGi] = useState<GoodsIssueItem | null>(null)
   const [confirmAction, setConfirmAction] = useState<{
@@ -80,15 +82,18 @@ export function GoodsIssuesPage() {
     gi: GoodsIssueItem
   } | null>(null)
 
-  const issuesQuery = useQuery({
-    queryKey: ['issues', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listGoodsIssuesApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const issuesQuery = useInfiniteSearch({
+    queryKey: ['issues', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listGoodsIssuesApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const openSosQuery = useQuery({
@@ -291,27 +296,22 @@ export function GoodsIssuesPage() {
 
       <DataTable
         columns={columns}
-        rows={issuesQuery.data?.items ?? []}
+        rows={issuesQuery.items}
         getRowId={(r) => r.id}
         isLoading={issuesQuery.isLoading}
+        isFetching={issuesQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void issuesQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm mã phiếu xuất..."
         filterSlot={
           <div className="w-44">
             <Select
               aria-label="Lọc trạng thái phiếu xuất"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as GoodsIssueStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as GoodsIssueStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="DRAFT">DRAFT</option>
@@ -321,11 +321,10 @@ export function GoodsIssuesPage() {
             </Select>
           </div>
         }
-        page={issuesQuery.data?.page ?? page}
-        size={issuesQuery.data?.size ?? 15}
-        totalElements={issuesQuery.data?.totalElements ?? 0}
-        totalPages={issuesQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={issuesQuery.totalElements}
+        hasNextPage={issuesQuery.hasNextPage}
+        isFetchingNextPage={issuesQuery.isFetchingNextPage}
+        onLoadMore={() => void issuesQuery.fetchNextPage()}
       />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

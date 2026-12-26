@@ -65,6 +65,8 @@ export interface ReorderRecommendationItem {
   suggested_supplier_id: number | null
   suggested_supplier_name: string | null
   lead_time_days: number
+  safety_stock_method?: string
+  eoq_quantity?: number | null
   rationale: string
   generated_at: string
 }
@@ -132,6 +134,13 @@ export interface AssistantTableBlock {
   rows: string[][]
 }
 
+export interface AssistantAction {
+  action_type: string
+  label: string
+  route: string
+  payload?: Record<string, unknown>
+}
+
 export interface AssistantResult {
   answer: string
   intent: string
@@ -139,6 +148,7 @@ export interface AssistantResult {
   denied_scopes: string[]
   suggestions: string[]
   data_tables: AssistantTableBlock[]
+  proposed_actions?: AssistantAction[]
   llm_used: boolean | null
   llm_provider: string | null
   generated_at: string
@@ -164,6 +174,7 @@ export interface AiMessageItem {
   deniedScopes: string[]
   suggestions: string[]
   dataTables: AssistantTableBlock[]
+  proposedActions?: AssistantAction[]
   llmUsed: boolean | null
   llmProvider: string | null
   createdAt: string
@@ -298,6 +309,232 @@ export async function listAiHistoryApi(params: {
       page: params.page,
       size: params.size,
     },
+  })
+  return res.data.data
+}
+
+// --- New Supply Chain Intelligence, What-If, Briefing & OCR APIs ---
+
+export interface ExpiryRiskItem {
+  product_id: number
+  sku: string
+  product_name: string
+  warehouse_id: number
+  warehouse_name: string | null
+  lot_number: string
+  expiry_date: string
+  days_until_expiry: number
+  quantity_on_hand: number
+  expected_consumption: number
+  at_risk_quantity: number
+  estimated_loss_value: number
+  risk_level: string
+  recommended_action: string
+  rationale: string
+}
+
+export interface ExpiryRiskResult {
+  items: ExpiryRiskItem[]
+  total_at_risk_quantity: number
+  total_estimated_loss_value: number
+  generated_at: string
+}
+
+export interface RebalancingSuggestion {
+  product_id: number
+  sku: string
+  product_name: string
+  source_warehouse_id: number
+  source_warehouse_name: string
+  target_warehouse_id: number
+  target_warehouse_name: string
+  source_available: number
+  target_available: number
+  suggested_transfer_qty: number
+  priority: string
+  rationale: string
+}
+
+export interface RebalancingResult {
+  suggestions: RebalancingSuggestion[]
+  total_units_rebalanced: number
+  generated_at: string
+}
+
+export interface SupplierScorecardItem {
+  supplier_id: number
+  supplier_code: string
+  supplier_name: string
+  total_orders: number
+  otif_rate_pct: number
+  fill_rate_pct: number
+  predicted_lead_time_days: number
+  lead_time_std_dev: number
+  price_stability_score: number
+  composite_score: number
+  tier: string
+  recommendation: string
+}
+
+export interface SupplierScorecardResult {
+  suppliers: SupplierScorecardItem[]
+  generated_at: string
+}
+
+export interface AbcXyzItem {
+  product_id: number
+  sku: string
+  product_name: string
+  category_name: string | null
+  annual_value: number
+  value_share_pct: number
+  cumulative_share_pct: number
+  demand_cv: number
+  abc_class: string
+  xyz_class: string
+  segment: string
+  recommended_service_level: number
+  cycle_count_frequency: string
+  policy_note: string
+}
+
+export interface AbcXyzResult {
+  items: AbcXyzItem[]
+  segment_counts: Record<string, number>
+  generated_at: string
+}
+
+export interface WhatIfSkuImpact {
+  product_id: number
+  sku: string
+  product_name: string
+  warehouse_id: number
+  warehouse_name: string
+  baseline_days_of_supply: number | null
+  simulated_days_of_supply: number | null
+  will_stockout: boolean
+  additional_order_qty: number
+  estimated_budget_impact: number
+  risk_level: string
+}
+
+export interface WhatIfResult {
+  demand_multiplier: number
+  lead_time_delta_days: number
+  horizon_days: number
+  at_risk_sku_count: number
+  total_additional_units: number
+  total_budget_impact: number
+  impacts: WhatIfSkuImpact[]
+  summary: string
+  generated_at: string
+}
+
+export interface ShrinkagePatternFinding {
+  pattern_type: string
+  severity: string
+  warehouse_id: number | null
+  warehouse_name: string | null
+  sku: string | null
+  actor_username: string | null
+  occurrence_count: number
+  total_loss_quantity: number
+  estimated_loss_value: number
+  description: string
+  recommendation: string
+}
+
+export interface ShrinkageAuditResult {
+  findings: ShrinkagePatternFinding[]
+  total_loss_value: number
+  generated_at: string
+}
+
+export interface ExecutiveBriefingResult {
+  headline: string
+  summary: string
+  priority_bullets: string[]
+  llm_used: boolean
+  llm_provider: string
+  generated_at: string
+}
+
+export interface ExtractedReceiptLine {
+  sku: string
+  product_name: string | null
+  extracted_quantity: number
+  lot_number: string | null
+  expiry_date: string | null
+  expected_quantity: number | null
+  matched_product_id: number | null
+  match_status: string
+}
+
+export interface ReceiptOcrResult {
+  po_number: string | null
+  lines: ExtractedReceiptLine[]
+  discrepancy_count: number
+  extraction_method: string
+  notes: string
+  generated_at: string
+}
+
+export async function fetchExpiryRiskApi(params?: {
+  warehouseId?: number
+  horizonDays?: number
+}): Promise<ExpiryRiskResult> {
+  const res = await apiClient.get<ApiResponse<ExpiryRiskResult>>('/ai/expiry-risk', { params })
+  return res.data.data
+}
+
+export async function fetchRebalancingApi(): Promise<RebalancingResult> {
+  const res = await apiClient.get<ApiResponse<RebalancingResult>>('/ai/rebalancing')
+  return res.data.data
+}
+
+export async function fetchSupplierScorecardApi(): Promise<SupplierScorecardResult> {
+  const res = await apiClient.get<ApiResponse<SupplierScorecardResult>>('/ai/supplier-scorecard')
+  return res.data.data
+}
+
+export async function fetchAbcXyzApi(params?: { warehouseId?: number }): Promise<AbcXyzResult> {
+  const res = await apiClient.get<ApiResponse<AbcXyzResult>>('/ai/abc-xyz', { params })
+  return res.data.data
+}
+
+export async function runWhatIfSimulationApi(payload: {
+  warehouseId?: number
+  demandMultiplier: number
+  leadTimeDeltaDays: number
+  horizonDays: number
+}): Promise<WhatIfResult> {
+  const res = await apiClient.post<ApiResponse<WhatIfResult>>('/ai/what-if', payload)
+  return res.data.data
+}
+
+export async function fetchShrinkageAuditApi(params?: {
+  warehouseId?: number
+  lookbackDays?: number
+}): Promise<ShrinkageAuditResult> {
+  const res = await apiClient.get<ApiResponse<ShrinkageAuditResult>>('/ai/shrinkage-audit', { params })
+  return res.data.data
+}
+
+export async function fetchExecutiveBriefingApi(): Promise<ExecutiveBriefingResult> {
+  const res = await apiClient.get<ApiResponse<ExecutiveBriefingResult>>('/ai/briefing', {
+    timeout: 45000,
+  })
+  return res.data.data
+}
+
+export async function verifyReceiptOcrApi(payload: {
+  imageBase64?: string
+  mimeType?: string
+  rawText?: string
+  poNumber?: string
+}): Promise<ReceiptOcrResult> {
+  const res = await apiClient.post<ApiResponse<ReceiptOcrResult>>('/ai/ocr-receipt', payload, {
+    timeout: 60000,
   })
   return res.data.data
 }

@@ -81,13 +81,17 @@ export interface InventoryValuation {
   }>
 }
 
-export async function fetchStockSummaryApi(params: {
-  keyword?: string
-  warehouseId?: number
-  lowStockOnly?: boolean
-  outOfStockOnly?: boolean
-}): Promise<StockSummaryItem[]> {
+export async function fetchStockSummaryApi(
+  params: {
+    keyword?: string
+    warehouseId?: number
+    lowStockOnly?: boolean
+    outOfStockOnly?: boolean
+  },
+  signal?: AbortSignal,
+): Promise<StockSummaryItem[]> {
   const res = await apiClient.get<ApiResponse<StockSummaryItem[]>>('/inventory', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       warehouseId: params.warehouseId || undefined,
@@ -98,17 +102,21 @@ export async function fetchStockSummaryApi(params: {
   return res.data.data
 }
 
-export async function listStockBalancesApi(params: {
-  keyword?: string
-  warehouseId?: number
-  lowStockOnly?: boolean
-  outOfStockOnly?: boolean
-  page: number
-  size: number
-}): Promise<PageResponse<StockBalanceItem>> {
+export async function listStockBalancesApi(
+  params: {
+    keyword?: string
+    warehouseId?: number
+    lowStockOnly?: boolean
+    outOfStockOnly?: boolean
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<StockBalanceItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<StockBalanceItem>>>(
     '/inventory/balances',
     {
+      signal,
       params: {
         keyword: params.keyword || undefined,
         warehouseId: params.warehouseId || undefined,
@@ -122,15 +130,19 @@ export async function listStockBalancesApi(params: {
   return res.data.data
 }
 
-export async function listStockMovementsApi(params: {
-  warehouseId?: number
-  movementType?: MovementType | ''
-  page: number
-  size: number
-}): Promise<PageResponse<StockMovementItem>> {
+export async function listStockMovementsApi(
+  params: {
+    warehouseId?: number
+    movementType?: MovementType | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<StockMovementItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<StockMovementItem>>>(
     '/inventory/movements',
     {
+      signal,
       params: {
         warehouseId: params.warehouseId || undefined,
         movementType: params.movementType || undefined,

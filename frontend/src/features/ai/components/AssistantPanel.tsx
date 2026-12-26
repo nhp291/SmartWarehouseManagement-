@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -49,6 +50,7 @@ const selectClass =
   'h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30'
 
 export function AssistantPanel({ warehouses }: { warehouses: readonly WarehouseItem[] }) {
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null)
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null)
@@ -276,6 +278,29 @@ export function AssistantPanel({ warehouses }: { warehouses: readonly WarehouseI
                         </table>
                       </div>
                     ))}
+
+                    {msg.role === 'ASSISTANT' && msg.proposedActions && msg.proposedActions.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {msg.proposedActions.map((act, aIdx) => (
+                          <Button
+                            key={`${act.action_type}-${aIdx}`}
+                            type="button"
+                            size="xs"
+                            variant="secondary"
+                            onClick={() => {
+                              const tab = typeof act.payload?.tab === 'string' ? act.payload.tab : ''
+                              const subtab = typeof act.payload?.subtab === 'string' ? act.payload.subtab : ''
+                              const qs = tab
+                                ? `?tab=${encodeURIComponent(tab)}${subtab ? `&subtab=${encodeURIComponent(subtab)}` : ''}`
+                                : ''
+                              navigate(`${act.route}${qs}`)
+                            }}
+                          >
+                            {act.label}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
 
                     {msg.role === 'ASSISTANT' && msg.suggestions.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-2.5">

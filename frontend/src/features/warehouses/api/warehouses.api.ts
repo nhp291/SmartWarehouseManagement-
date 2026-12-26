@@ -30,13 +30,17 @@ export interface WarehouseLocationItem {
   version: number
 }
 
-export async function listWarehousesApi(params: {
-  keyword?: string
-  status?: WarehouseStatus | ''
-  page: number
-  size: number
-}): Promise<PageResponse<WarehouseItem>> {
+export async function listWarehousesApi(
+  params: {
+    keyword?: string
+    status?: WarehouseStatus | ''
+    page: number
+    size: number
+  },
+  signal?: AbortSignal,
+): Promise<PageResponse<WarehouseItem>> {
   const res = await apiClient.get<ApiResponse<PageResponse<WarehouseItem>>>('/warehouses', {
+    signal,
     params: {
       keyword: params.keyword || undefined,
       status: params.status || undefined,

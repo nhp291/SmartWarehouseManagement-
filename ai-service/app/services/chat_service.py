@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import Any, Callable, Iterable
 
 from app.core.config import get_settings
-from app.schemas.chat import AssistantRequest, AssistantResponse, AssistantTableBlock
+from app.schemas.chat import AssistantAction, AssistantRequest, AssistantResponse, AssistantTableBlock
 from app.services.domain_knowledge import retrieve_domain_knowledge
 from app.services.llm_client import LlmClient, serialize_safe_context
 
@@ -761,6 +761,65 @@ def answer_assistant(req: AssistantRequest) -> AssistantResponse:
         intent, sorted(allowed), llm_used, llm_provider, len(tables),
     )
 
+    proposed_actions: list[AssistantAction] = []
+    if "INVENTORY" in allowed and (
+        intent in {"REORDER", "PURCHASE", "INVENTORY", "OVERVIEW"}
+        or _has(qn, "nhap them", "dat mua", "tao po", "nhap hang", "sap het", "het hang")
+    ):
+        if "PURCHASE" in allowed:
+            proposed_actions.append(
+                AssistantAction(
+                    action_type="DRAFT_PO",
+                    label="Mở màn hình tạo PO nháp",
+                    route="/purchases",
+                    payload={"source": "ai-copilot", "intent": intent},
+                )
+            )
+        proposed_actions.append(
+            AssistantAction(
+                action_type="OPEN_TAB",
+                label="Xem Gợi ý nhập hàng AI",
+                route="/ai",
+                payload={"tab": "reorder"},
+            )
+        )
+    if "INVENTORY" in allowed and _has(qn, "het han", "fefo", "lo hang", "can han"):
+        proposed_actions.append(
+            AssistantAction(
+                action_type="OPEN_TAB",
+                label="Phân tích Rủi ro hết hạn FEFO",
+                route="/ai",
+                payload={"tab": "intelligence", "subtab": "expiry"},
+            )
+        )
+    if "INVENTORY" in allowed and _has(qn, "chuyen kho", "dieu chuyen", "rebalance", "ton qua nhieu", "overstock"):
+        proposed_actions.append(
+            AssistantAction(
+                action_type="DRAFT_TRANSFER",
+                label="Xem Gợi ý điều chuyển liên kho",
+                route="/ai",
+                payload={"tab": "intelligence", "subtab": "rebalancing"},
+            )
+        )
+    if _has(qn, "what if", "mo phong", "kich ban", "cao diem", "tang 30"):
+        proposed_actions.append(
+            AssistantAction(
+                action_type="OPEN_TAB",
+                label="Mở Mô phỏng kịch bản What-If",
+                route="/ai",
+                payload={"tab": "whatif"},
+            )
+        )
+    if "PURCHASE" in allowed and _has(qn, "nha cung cap", "supplier", "otif", "scorecard", "giao tre"):
+        proposed_actions.append(
+            AssistantAction(
+                action_type="OPEN_TAB",
+                label="Xem Chấm điểm Nhà cung cấp",
+                route="/ai",
+                payload={"tab": "intelligence", "subtab": "suppliers"},
+            )
+        )
+
     return AssistantResponse(
         answer=final_answer,
         intent=intent,
@@ -768,6 +827,7 @@ def answer_assistant(req: AssistantRequest) -> AssistantResponse:
         denied_scopes=req.denied_scopes,
         suggestions=suggestions[:4],
         data_tables=tables,
+        proposed_actions=proposed_actions[:3],
         llm_used=llm_used,
         llm_provider=llm_provider,
         generated_at=now_iso,

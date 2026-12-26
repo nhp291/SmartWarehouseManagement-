@@ -29,6 +29,7 @@ import {
   askAiAssistantApi,
   getConversationMessagesApi,
   listConversationsApi,
+  type AssistantAction,
   type AssistantTableBlock,
 } from '../api/ai.api'
 
@@ -40,6 +41,7 @@ interface ChatBubble {
   deniedScopes?: string[]
   suggestions?: string[]
   dataTables?: AssistantTableBlock[]
+  proposedActions?: AssistantAction[]
   llmUsed?: boolean | null
   llmProvider?: string | null
   createdAt: string
@@ -300,6 +302,7 @@ export function FloatingAiChat() {
           deniedScopes: res.denied_scopes,
           suggestions: res.suggestions,
           dataTables: res.data_tables,
+          proposedActions: res.proposed_actions,
           llmUsed: res.llm_used,
           llmProvider: res.llm_provider,
           createdAt: res.generated_at,
@@ -365,6 +368,7 @@ export function FloatingAiChat() {
           deniedScopes: m.deniedScopes,
           suggestions: m.suggestions,
           dataTables: m.dataTables,
+          proposedActions: m.proposedActions,
           llmUsed: m.llmUsed,
           llmProvider: m.llmProvider,
           createdAt: m.createdAt,
@@ -633,6 +637,33 @@ export function FloatingAiChat() {
                         ))}
                       </div>
                     )}
+
+                    {/* Actionable Copilot Buttons (Human-in-the-loop) */}
+                    {msg.role === 'ASSISTANT' &&
+                      msg.proposedActions &&
+                      msg.proposedActions.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {msg.proposedActions.map((act, aIdx) => (
+                            <button
+                              key={`${act.action_type}-${aIdx}`}
+                              type="button"
+                              onClick={() => {
+                                const tab = typeof act.payload?.tab === 'string' ? act.payload.tab : ''
+                                const subtab = typeof act.payload?.subtab === 'string' ? act.payload.subtab : ''
+                                const qs = tab
+                                  ? `?tab=${encodeURIComponent(tab)}${subtab ? `&subtab=${encodeURIComponent(subtab)}` : ''}`
+                                  : ''
+                                setOpen(false)
+                                navigate(`${act.route}${qs}`)
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                            >
+                              <ExternalLink className="size-3" />
+                              {act.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
                     {/* Metadata & Copy Row on Assistant Messages */}
                     {msg.role === 'ASSISTANT' && (

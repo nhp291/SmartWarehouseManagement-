@@ -40,6 +40,8 @@ import {
   PartnerFormDialog,
   type PartnerFormValues,
 } from '@/features/partners/components/PartnerFormDialog'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -53,8 +55,8 @@ export function SuppliersPage() {
   const canViewGr = hasPermission(PERMISSIONS.RECEIPT_READ)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<RecordStatus | ''>('')
-  const [page, setPage] = useState(0)
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<PartnerItem | null>(null)
@@ -65,15 +67,19 @@ export function SuppliersPage() {
   } | null>(null)
   const [historySupplier, setHistorySupplier] = useState<PartnerItem | null>(null)
 
-  const suppliersQuery = useQuery({
-    queryKey: ['suppliers', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listPartnersApi('suppliers', {
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const suppliersQuery = useInfiniteSearch({
+    queryKey: ['suppliers', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listPartnersApi(
+        'suppliers',
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const poHistoryQuery = useQuery({
@@ -249,27 +255,22 @@ export function SuppliersPage() {
 
       <DataTable
         columns={columns}
-        rows={suppliersQuery.data?.items ?? []}
+        rows={suppliersQuery.items}
         getRowId={(r) => r.id}
         isLoading={suppliersQuery.isLoading}
+        isFetching={suppliersQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void suppliersQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm mã, tên, email nhà cung cấp..."
         filterSlot={
           <div className="w-40">
             <Select
               aria-label="Lọc trạng thái"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as RecordStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as RecordStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="ACTIVE">ACTIVE</option>
@@ -277,11 +278,10 @@ export function SuppliersPage() {
             </Select>
           </div>
         }
-        page={suppliersQuery.data?.page ?? page}
-        size={suppliersQuery.data?.size ?? 15}
-        totalElements={suppliersQuery.data?.totalElements ?? 0}
-        totalPages={suppliersQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={suppliersQuery.totalElements}
+        hasNextPage={suppliersQuery.hasNextPage}
+        isFetchingNextPage={suppliersQuery.isFetchingNextPage}
+        onLoadMore={() => void suppliersQuery.fetchNextPage()}
       />
 
       <PartnerFormDialog

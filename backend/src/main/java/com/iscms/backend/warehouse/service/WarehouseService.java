@@ -3,6 +3,7 @@ package com.iscms.backend.warehouse.service;
 import com.iscms.backend.audit.event.AuditEvent;
 import com.iscms.backend.audit.event.AuditEventType;
 import com.iscms.backend.common.api.PageResponse;
+import com.iscms.backend.common.util.SearchCriteriaUtils;
 import com.iscms.backend.common.exception.ConflictException;
 import com.iscms.backend.common.exception.ResourceNotFoundException;
 import com.iscms.backend.security.auth.service.UserPrincipal;
@@ -65,10 +66,8 @@ public class WarehouseService {
         Specification<Warehouse> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(keyword)) {
-                String p = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("code")), p),
-                        cb.like(cb.lower(root.get("name")), p)
+                predicates.add(SearchCriteriaUtils.fulltext3OrPrefix(
+                        cb, keyword, root.get("code"), root.get("name"), root.get("address")
                 ));
             }
             if (status != null) {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, Boxes, Clock, Layers, ShieldAlert } from 'lucide-react'
 import { cn } from 'cn'
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable'
@@ -20,6 +20,8 @@ import {
   type StockMovementItem,
   type StockSummaryItem,
 } from '@/features/inventory/api/inventory.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -33,12 +35,11 @@ export function InventoryPage() {
 
   const [tab, setTab] = useState<InventoryTab>('summary')
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [warehouseId, setWarehouseId] = useState('')
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all')
   const [movementType, setMovementType] = useState<MovementType | ''>('')
   const [expiringDays, setExpiringDays] = useState(30)
-  const [balancesPage, setBalancesPage] = useState(0)
-  const [movementsPage, setMovementsPage] = useState(0)
 
   const selectedWhId = warehouseId ? Number(warehouseId) : undefined
 
@@ -55,40 +56,51 @@ export function InventoryPage() {
   })
 
   const summaryQuery = useQuery({
-    queryKey: ['inventory', 'summary', { keyword, selectedWhId, stockFilter }],
-    queryFn: () =>
-      fetchStockSummaryApi({
-        keyword: keyword.trim() || undefined,
-        warehouseId: selectedWhId,
-        lowStockOnly: stockFilter === 'low',
-        outOfStockOnly: stockFilter === 'out',
-      }),
+    queryKey: ['inventory', 'summary', { keyword: debouncedKeyword.trim(), selectedWhId, stockFilter }],
+    queryFn: ({ signal }) =>
+      fetchStockSummaryApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          warehouseId: selectedWhId,
+          lowStockOnly: stockFilter === 'low',
+          outOfStockOnly: stockFilter === 'out',
+        },
+        signal,
+      ),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
     enabled: tab === 'summary',
   })
 
-  const balancesQuery = useQuery({
-    queryKey: ['inventory', 'balances', { keyword, selectedWhId, stockFilter, balancesPage }],
-    queryFn: () =>
-      listStockBalancesApi({
-        keyword: keyword.trim() || undefined,
-        warehouseId: selectedWhId,
-        lowStockOnly: stockFilter === 'low',
-        outOfStockOnly: stockFilter === 'out',
-        page: balancesPage,
-        size: 15,
-      }),
+  const balancesQuery = useInfiniteSearch({
+    queryKey: ['inventory', 'balances', { keyword: debouncedKeyword.trim(), selectedWhId, stockFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listStockBalancesApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          warehouseId: selectedWhId,
+          lowStockOnly: stockFilter === 'low',
+          outOfStockOnly: stockFilter === 'out',
+          page,
+          size,
+        },
+        signal,
+      ),
     enabled: tab === 'balances',
   })
 
-  const movementsQuery = useQuery({
-    queryKey: ['inventory', 'movements', { selectedWhId, movementType, movementsPage }],
-    queryFn: () =>
-      listStockMovementsApi({
-        warehouseId: selectedWhId,
-        movementType,
-        page: movementsPage,
-        size: 15,
-      }),
+  const movementsQuery = useInfiniteSearch({
+    queryKey: ['inventory', 'movements', { selectedWhId, movementType }],
+    queryFn: ({ page, size, signal }) =>
+      listStockMovementsApi(
+        {
+          warehouseId: selectedWhId,
+          movementType,
+          page,
+          size,
+        },
+        signal,
+      ),
     enabled: tab === 'movements',
   })
 
@@ -281,11 +293,7 @@ export function InventoryPage() {
       <Select
         aria-label="Lọc theo kho"
         value={warehouseId}
-        onChange={(e) => {
-          setWarehouseId(e.target.value)
-          setBalancesPage(0)
-          setMovementsPage(0)
-        }}
+        onChange={(e) => setWarehouseId(e.target.value)}
       >
         <option value="">Tất cả kho</option>
         {(warehousesQuery.data ?? []).map((w) => (
@@ -374,6 +382,7 @@ export function InventoryPage() {
           rows={summaryQuery.data ?? []}
           getRowId={(r) => r.productId}
           isLoading={summaryQuery.isLoading}
+          isFetching={summaryQuery.isFetching}
           errorMessage={summaryQuery.error ? normalizeApiError(summaryQuery.error).message : null}
           onRetry={() => void summaryQuery.refetch()}
           searchValue={keyword}
@@ -401,32 +410,30 @@ export function InventoryPage() {
       {tab === 'balances' && (
         <DataTable
           columns={balanceColumns}
-          rows={balancesQuery.data?.items ?? []}
+          rows={balancesQuery.items}
           getRowId={(r) => r.id}
           isLoading={balancesQuery.isLoading}
+          isFetching={balancesQuery.isFetching}
           errorMessage={balancesQuery.error ? normalizeApiError(balancesQuery.error).message : null}
           onRetry={() => void balancesQuery.refetch()}
           searchValue={keyword}
-          onSearchChange={(val) => {
-            setKeyword(val)
-            setBalancesPage(0)
-          }}
+          onSearchChange={setKeyword}
           searchPlaceholder="Tìm SKU, tên, số lô..."
           filterSlot={warehouseSelect}
-          page={balancesQuery.data?.page ?? balancesPage}
-          size={balancesQuery.data?.size ?? 15}
-          totalElements={balancesQuery.data?.totalElements ?? 0}
-          totalPages={balancesQuery.data?.totalPages ?? 1}
-          onPageChange={setBalancesPage}
+          totalElements={balancesQuery.totalElements}
+          hasNextPage={balancesQuery.hasNextPage}
+          isFetchingNextPage={balancesQuery.isFetchingNextPage}
+          onLoadMore={() => void balancesQuery.fetchNextPage()}
         />
       )}
 
       {tab === 'movements' && (
         <DataTable
           columns={movementColumns}
-          rows={movementsQuery.data?.items ?? []}
+          rows={movementsQuery.items}
           getRowId={(r) => r.id}
           isLoading={movementsQuery.isLoading}
+          isFetching={movementsQuery.isFetching}
           errorMessage={
             movementsQuery.error ? normalizeApiError(movementsQuery.error).message : null
           }
@@ -438,10 +445,7 @@ export function InventoryPage() {
                 <Select
                   aria-label="Loại biến động"
                   value={movementType}
-                  onChange={(e) => {
-                    setMovementType(e.target.value as MovementType | '')
-                    setMovementsPage(0)
-                  }}
+                  onChange={(e) => setMovementType(e.target.value as MovementType | '')}
                 >
                   <option value="">Tất cả loại</option>
                   <option value="INBOUND_RECEIPT">INBOUND_RECEIPT</option>
@@ -454,11 +458,10 @@ export function InventoryPage() {
               </div>
             </>
           }
-          page={movementsQuery.data?.page ?? movementsPage}
-          size={movementsQuery.data?.size ?? 15}
-          totalElements={movementsQuery.data?.totalElements ?? 0}
-          totalPages={movementsQuery.data?.totalPages ?? 1}
-          onPageChange={setMovementsPage}
+          totalElements={movementsQuery.totalElements}
+          hasNextPage={movementsQuery.hasNextPage}
+          isFetchingNextPage={movementsQuery.isFetchingNextPage}
+          onLoadMore={() => void movementsQuery.fetchNextPage()}
         />
       )}
 

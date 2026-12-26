@@ -56,6 +56,8 @@ import {
   type PurchaseOrderFormValues,
 } from '@/features/purchase/components/PurchaseOrderDialogs'
 import { listWarehousesApi } from '@/features/warehouses/api/warehouses.api'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useInfiniteSearch } from '@/hooks/useInfiniteSearch'
 import { normalizeApiError } from '@/lib/axios'
 import { PERMISSIONS } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth.store'
@@ -71,8 +73,8 @@ export function PurchasesPage() {
   const canCancel = hasPermission(PERMISSIONS.PURCHASE_CANCEL)
 
   const [keyword, setKeyword] = useState('')
+  const debouncedKeyword = useDebouncedValue(keyword, 250)
   const [statusFilter, setStatusFilter] = useState<PurchaseOrderStatus | ''>('')
-  const [page, setPage] = useState(0)
 
   const [formOpen, setFormOpen] = useState(false)
   const [editingPo, setEditingPo] = useState<PurchaseOrderItem | null>(null)
@@ -84,15 +86,18 @@ export function PurchasesPage() {
     po: PurchaseOrderItem
   } | null>(null)
 
-  const ordersQuery = useQuery({
-    queryKey: ['purchases', { keyword, statusFilter, page }],
-    queryFn: () =>
-      listPurchaseOrdersApi({
-        keyword: keyword.trim() || undefined,
-        status: statusFilter,
-        page,
-        size: 15,
-      }),
+  const ordersQuery = useInfiniteSearch({
+    queryKey: ['purchases', { keyword: debouncedKeyword.trim(), statusFilter }],
+    queryFn: ({ page, size, signal }) =>
+      listPurchaseOrdersApi(
+        {
+          keyword: debouncedKeyword.trim() || undefined,
+          status: statusFilter,
+          page,
+          size,
+        },
+        signal,
+      ),
   })
 
   const suppliersQuery = useQuery({
@@ -312,27 +317,22 @@ export function PurchasesPage() {
 
       <DataTable
         columns={columns}
-        rows={ordersQuery.data?.items ?? []}
+        rows={ordersQuery.items}
         getRowId={(r) => r.id}
         isLoading={ordersQuery.isLoading}
+        isFetching={ordersQuery.isFetching}
         errorMessage={errObj?.message}
         errorCode={errObj?.code}
         onRetry={() => void ordersQuery.refetch()}
         searchValue={keyword}
-        onSearchChange={(val) => {
-          setKeyword(val)
-          setPage(0)
-        }}
+        onSearchChange={setKeyword}
         searchPlaceholder="Tìm số PO..."
         filterSlot={
           <div className="w-48">
             <Select
               aria-label="Lọc trạng thái PO"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as PurchaseOrderStatus | '')
-                setPage(0)
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as PurchaseOrderStatus | '')}
             >
               <option value="">Tất cả trạng thái</option>
               <option value="DRAFT">DRAFT</option>
@@ -345,11 +345,10 @@ export function PurchasesPage() {
             </Select>
           </div>
         }
-        page={ordersQuery.data?.page ?? page}
-        size={ordersQuery.data?.size ?? 15}
-        totalElements={ordersQuery.data?.totalElements ?? 0}
-        totalPages={ordersQuery.data?.totalPages ?? 1}
-        onPageChange={setPage}
+        totalElements={ordersQuery.totalElements}
+        hasNextPage={ordersQuery.hasNextPage}
+        isFetchingNextPage={ordersQuery.isFetchingNextPage}
+        onLoadMore={() => void ordersQuery.fetchNextPage()}
       />
 
       <PurchaseOrderFormDialog
